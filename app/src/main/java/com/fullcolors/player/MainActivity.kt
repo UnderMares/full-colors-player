@@ -17,7 +17,6 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import dev.jdtech.mpv.MPVLib
-import dev.jdtech.mpv.MPVLib.MpvFormat
 import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventObserver {
@@ -152,10 +151,9 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         MPVLib.init()
 
         MPVLib.addObserver(this)
-        MPVLib.observeProperty("time-pos", MpvFormat.MPV_FORMAT_DOUBLE)
-        MPVLib.observeProperty("duration", MpvFormat.MPV_FORMAT_DOUBLE)
-        MPVLib.observeProperty("pause", MpvFormat.MPV_FORMAT_FLAG)
-
+        MPVLib.observeProperty("time-pos", 5)
+        MPVLib.observeProperty("duration", 5)
+        MPVLib.observeProperty("pause", 3)
         mpvInitialized = true
         applyAllColorSettings()
     }
