@@ -1,0 +1,176 @@
+package com.fullcolors.player
+
+import android.app.Activity
+import android.content.Context
+import android.content.res.Configuration
+import android.graphics.*
+import android.graphics.drawable.*
+import android.os.Build
+import android.util.TypedValue
+import android.view.*
+import android.widget.*
+import androidx.core.view.*
+import java.util.Locale
+import kotlin.math.*
+
+object PlayerUi {
+    fun dp(c: Context, v: Float) =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, c.resources.displayMetrics).roundToInt()
+
+    fun dim(c: Context, n: String, fb: Float) =
+        c.resources.getIdentifier(n, "dimen", "android").let { if (it > 0) c.resources.getDimensionPixelSize(it) else dp(c, fb) }
+
+    fun box(c: Context, fill: Int, stroke: Int, sw: Int, r: Float) = GradientDrawable().apply {
+        setColor(fill); cornerRadius = dp(c, r).toFloat()
+        if (sw > 0) setStroke(dp(c, sw.toFloat()), stroke)
+    }
+
+    fun immersive(w: Window, root: View) {
+        WindowCompat.setDecorFitsSystemWindows(w, false)
+        WindowInsetsControllerCompat(w, root).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+        @Suppress("DEPRECATION")
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) w.decorView.systemUiVisibility = (
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_FULLSCREEN)
+    }
+
+    fun fallbackInsets(c: Context): IntArray {
+        val land = c.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val st = dim(c, "status_bar_height", 24f); val nav = dim(c, "navigation_bar_height", 48f)
+        return if (land) intArrayOf(st, 0, 0, nav) else intArrayOf(st, nav, 0, 0)
+    }
+
+    fun watchInsets(act: Activity, root: View, onUpd: (Int, Int, Int, Int) -> Unit) {
+        val fb = fallbackInsets(act); onUpd(fb[0], fb[1], fb[2], fb[3])
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, ins ->
+            val sys = ins.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val land = act.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val st = max(sys.top, dim(act, "status_bar_height", 24f)); val nav = dim(act, "navigation_bar_height", 48f)
+            if (land) onUpd(st, max(sys.bottom, 0), max(sys.left, 0), max(sys.right, nav))
+            else onUpd(st, max(sys.bottom, nav), 0, 0)
+            ins
+        }
+    }
+
+    fun styleSeek(c: Context, bar: SeekBar, trDp: Float, thDp: Float) {
+        val h = dp(c, trDp)
+        val bg = GradientDrawable().apply { setColor(0x4DFFFFFF.toInt()); setSize(-1, h); cornerRadius = h / 2f }
+        val fg = GradientDrawable().apply { setColor(Color.WHITE); setSize(-1, h); cornerRadius = h / 2f }
+        bar.progressDrawable = LayerDrawable(arrayOf(bg, ClipDrawable(fg, Gravity.START, ClipDrawable.HORIZONTAL))).apply {
+            setId(0, android.R.id.background); setId(1, android.R.id.progress)
+            setLayerHeight(0, h); setLayerHeight(1, h)
+            setLayerGravity(0, Gravity.CENTER_VERTICAL); setLayerGravity(1, Gravity.CENTER_VERTICAL)
+        }
+        bar.thumb = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL; setColor(Color.WHITE); setSize(dp(c, thDp), dp(c, thDp))
+        }
+    }
+
+    fun fmtTime(sec: Double): String {
+        val t = max(0, abs(sec).toInt()); val h = t / 3600; val m = (t % 3600) / 60; val s = t % 60
+        return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s) else String.format(Locale.US, "%02d:%02d", m, s)
+    }
+
+    fun fmtSpeed(s: Double) =
+        if (s == s.toInt().toDouble()) "${s.toInt()}.0x" else String.format(Locale.US, "%.2fx", s).replace("0x", "x")
+
+    private fun icon(c: Context, sz: Float, fn: (Canvas, Float, Float, Paint, Paint) -> Unit) = object : Drawable() {
+        val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE; style = Paint.Style.STROKE
+            strokeWidth = dp(c, 1.8f).toFloat(); strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+        }
+        val fp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
+        override fun getIntrinsicWidth() = dp(c, sz); override fun getIntrinsicHeight() = dp(c, sz)
+        override fun draw(cv: Canvas) = fn(cv, bounds.exactCenterX(), bounds.exactCenterY(), sp, fp)
+        override fun setAlpha(a: Int) { sp.alpha = a; fp.alpha = a }
+        override fun setColorFilter(cf: ColorFilter?) { sp.colorFilter = cf; fp.colorFilter = cf }
+        @Deprecated("Deprecated") override fun getOpacity() = PixelFormat.TRANSLUCENT
+    }
+
+    fun menuDots(c: Context) = icon(c, 22f) { cv, x, y, _, f ->
+        val g = dp(c, 6f).toFloat(); val r = dp(c, 1.8f).toFloat()
+        cv.drawCircle(x, y - g, r, f); cv.drawCircle(x, y, r, f); cv.drawCircle(x, y + g, r, f)
+    }
+    fun lock(c: Context) = icon(c, 20f) { cv, x, y, s, _ ->
+        cv.drawRoundRect(RectF(x - dp(c, 6f), y - dp(c, 1f), x + dp(c, 6f), y + dp(c, 7.5f)), dp(c, 2f).toFloat(), dp(c, 2f).toFloat(), s)
+        cv.drawArc(RectF(x - dp(c, 3.8f), y - dp(c, 7f), x + dp(c, 3.8f), y + dp(c, 1f)), 180f, 180f, false, s)
+    }
+    fun edge(c: Context, next: Boolean) = icon(c, 22f) { cv, x, y, s, f ->
+        val h = dp(c, 6.5f).toFloat(); val d = if (next) 1f else -1f
+        cv.drawLine(x + d * dp(c, 5.5f), y - h, x + d * dp(c, 5.5f), y + h, s)
+        cv.drawPath(Path().apply { moveTo(x - d * dp(c, 5f), y - h); lineTo(x + d * dp(c, 2.5f), y); lineTo(x - d * dp(c, 5f), y + h); close() }, f)
+    }
+    fun skip(c: Context, sec: Int, fwd: Boolean) = icon(c, 26f) { cv, x, y, s, _ ->
+        val r = dp(c, 8.5f).toFloat(); val rc = RectF(x - r, y - r, x + r, y + r)
+        if (fwd) {
+            cv.drawArc(rc, -60f, 290f, false, s); val ax = x + dp(c, 4f); val ay = y - dp(c, 7.6f)
+            cv.drawLine(ax, ay, ax - dp(c, 4.2f), ay - dp(c, 2.2f), s); cv.drawLine(ax, ay, ax - dp(c, 2f), ay + dp(c, 4f), s)
+        } else {
+            cv.drawArc(rc, -120f, -290f, false, s); val ax = x - dp(c, 4f); val ay = y - dp(c, 7.6f)
+            cv.drawLine(ax, ay, ax + dp(c, 4.2f), ay - dp(c, 2.2f), s); cv.drawLine(ax, ay, ax + dp(c, 2f), ay + dp(c, 4f), s)
+        }
+        val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER; textSize = dp(c, 8.5f).toFloat(); isFakeBoldText = true }
+        cv.drawText("$sec", x, y - (tp.descent() + tp.ascent()) / 2f, tp)
+    }
+    fun play(c: Context, paused: Boolean) = icon(c, 46f) { cv, x, y, s, f ->
+        cv.drawCircle(x, y, dp(c, 20f).toFloat(), s)
+        if (paused) cv.drawPath(Path().apply { moveTo(x - dp(c, 4.5f), y - dp(c, 7.5f)); lineTo(x + dp(c, 7.5f), y); lineTo(x - dp(c, 4.5f), y + dp(c, 7.5f)); close() }, f)
+        else {
+            val w = dp(c, 3.4f).toFloat(); val h = dp(c, 6.5f).toFloat(); val g = dp(c, 2.8f).toFloat()
+            cv.drawRoundRect(RectF(x - g - w, y - h, x - g, y + h), dp(c, 1f).toFloat(), dp(c, 1f).toFloat(), f)
+            cv.drawRoundRect(RectF(x + g, y - h, x + g + w, y + h), dp(c, 1f).toFloat(), dp(c, 1f).toFloat(), f)
+        }
+    }
+    fun aspect(c: Context) = icon(c, 22f) { cv, x, y, s, _ ->
+        cv.drawRoundRect(RectF(x - dp(c, 9.5f), y - dp(c, 6.5f), x + dp(c, 9.5f), y + dp(c, 6.5f)), dp(c, 2f).toFloat(), dp(c, 2f).toFloat(), s)
+        listOf(-1f, 1f).forEach { d ->
+            cv.drawLine(x + d * dp(c, 6f), y, x + d * dp(c, 2.5f), y, s)
+            cv.drawLine(x + d * dp(c, 6f), y, x + d * dp(c, 4f), y - dp(c, 2f), s)
+            cv.drawLine(x + d * dp(c, 6f), y, x + d * dp(c, 4f), y + dp(c, 2f), s)
+        }
+    }
+
+    fun slider(c: Context, p: LinearLayout, lbl: String, init: Int, mn: Int, mx: Int, fmt: (Int) -> String = { "$it" }, onCh: (Int) -> Unit) {
+        val w = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(c, 10f) } }
+        val hd = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val tv = TextView(c).apply { text = fmt(init); setTextColor(0xFFA6A6A6.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f) }
+        hd.addView(TextView(c).apply { text = lbl; setTextColor(0xFFE0E0E0.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })
+        hd.addView(tv)
+        val sb = SeekBar(c).apply {
+            max = mx - mn; progress = init - mn; splitTrack = false; layoutParams = LinearLayout.LayoutParams(-1, dp(c, 30f))
+            styleSeek(c, this, 2f, 12f)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, v: Int, u: Boolean) { val r = v + mn; tv.text = fmt(r); if (u) onCh(r) }
+                override fun onStartTrackingTouch(s: SeekBar?) {}; override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        }
+        w.addView(hd); w.addView(sb); p.addView(w)
+    }
+
+    fun toggle(c: Context, p: LinearLayout, lbl: String, init: Boolean, onTg: (Boolean) -> Unit) {
+        var on = init
+        val r = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(c, 12f), dp(c, 10f), dp(c, 12f), dp(c, 10f))
+            background = box(c, 0x14FFFFFF, 0x24FFFFFF, 1, 8f)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 4f); bottomMargin = dp(c, 10f) }
+        }
+        val st = TextView(c).apply { text = if (on) "Activado" else "Apagado"; setTextColor(if (on) Color.WHITE else 0xFF888888.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f) }
+        r.addView(TextView(c).apply { text = lbl; setTextColor(0xFFE5E5E5.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })
+        r.addView(st); r.setOnClickListener { on = !on; st.text = if (on) "Activado" else "Apagado"; st.setTextColor(if (on) Color.WHITE else 0xFF888888.toInt()); onTg(on) }; p.addView(r)
+    }
+
+    fun preset(c: Context, p: LinearLayout, name: String, desc: String, onClick: () -> Unit) {
+        val card = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(c, 12f), dp(c, 10f), dp(c, 12f), dp(c, 10f))
+            background = box(c, 0x12FFFFFF, 0x22FFFFFF, 1, 8f)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(c, 8f) }
+        }
+        card.addView(TextView(c).apply { text = name; setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f) })
+        card.addView(TextView(c).apply { text = desc; setTextColor(0xFF9A9A9A.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f) })
+        card.setOnClickListener { onClick() }; p.addView(card)
+    }
+}
