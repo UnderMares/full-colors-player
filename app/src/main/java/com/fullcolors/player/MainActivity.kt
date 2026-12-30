@@ -1,519 +1,166 @@
 package com.fullcolors.player
 
 import android.content.Intent
-import android.content.SharedPreferences
 import android.content.res.Configuration
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ColorFilter
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.PixelFormat
-import android.graphics.RectF
-import android.graphics.drawable.ClipDrawable
-import android.graphics.drawable.Drawable
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
 import android.net.Uri
-import android.os.Build
-import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.provider.OpenableColumns
-import android.util.TypedValue
-import android.view.Gravity
-import android.view.SurfaceHolder
-import android.view.SurfaceView
-import android.view.View
-import android.view.ViewGroup
-import android.view.WindowManager
-import android.widget.FrameLayout
-import android.widget.ImageButton
-import android.widget.LinearLayout
-import android.widget.SeekBar
-import android.widget.TextView
+import android.os.*
+import android.view.*
+import android.widget.*
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import dev.jdtech.mpv.MPVLib
 import java.util.Locale
-import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.roundToInt
+import kotlin.math.*
 
 class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventObserver {
+    private lateinit var mpv: MpvCtl
+    private lateinit var drawer: ColorDrawer
+    private val h = Handler(Looper.getMainLooper())
+    private lateinit var root: FrameLayout; private lateinit var sv: SurfaceView
+    private lateinit var home: FrameLayout; private lateinit var ctrls: FrameLayout
+    private lateinit var topBar: LinearLayout; private lateinit var botBar: LinearLayout
+    private lateinit var tvTitle: TextView; private lateinit var tvInfo: TextView
+    private lateinit var tvEl: TextView; private lateinit var tvEnd: TextView; private lateinit var bar: SeekBar
+    private lateinit var btnBack: ImageButton; private lateinit var btnPlay: ImageButton; private lateinit var btnFwd: ImageButton
+    private lateinit var btnUnlock: TextView; private lateinit var badge: TextView
+    private lateinit var menuScrim: FrameLayout; private lateinit var menuPanel: LinearLayout
+    private lateinit var mSkip: TextView; private lateinit var mDec: TextView; private lateinit var mSpd: TextView
 
-    companion object {
-        private const val PREFS_NAME = "full_colors_prefs"
-        private const val KEY_SKIP_SECONDS = "skip_seconds"
-        private const val KEY_HWDEC = "hwdec_mode"
-        private const val KEY_SHOW_REMAINING = "show_remaining"
-        private const val KEY_BRIGHTNESS = "color_brightness"
-        private const val KEY_CONTRAST = "color_contrast"
-        private const val KEY_SATURATION = "color_saturation"
-        private const val KEY_GAMMA = "color_gamma"
-        private const val KEY_HUE = "color_hue"
-        private const val KEY_SHARPEN = "color_sharpen"
-        private const val KEY_DEBAND = "color_deband"
+    private var svOk = false; private var inPl = false; private var cVis = false; private var locked = false
+    private var paused = false; private var seeking = false; private var dur = 0.0; private var pos = 0.0
+    private val list = mutableListOf<Uri>(); private var idx = -1; private var pending: Uri? = null
+    private var sT = 0; private var sB = 0; private var sL = 0; private var sR = 0
 
-        private const val MPV_FORMAT_FLAG = 3
-        private const val MPV_FORMAT_DOUBLE = 5
+    private val autoHide = Runnable { if (inPl && !locked && menuScrim.visibility != View.VISIBLE && !drawer.isOpen()) setCtrls(false) }
+    private val hideBadge = Runnable { badge.animate().alpha(0f).setDuration(150).withEndAction { badge.visibility = View.GONE }.start() }
+    private val metaRun = Runnable { if (inPl) tvInfo.text = mpv.readMeta() }
 
-        private const val AUTO_HIDE_MS = 2500L
-        private const val BADGE_HIDE_MS = 1200L
-    }
-
-    private enum class AspectMode(val label: String) {
-        ORIGINAL("Original"),
-        RATIO_16_9("16:9"),
-        RATIO_4_3("4:3"),
-        STRETCH("Expandir"),
-        FILL("Rellenar")
-    }
-
-    private enum class DecoderMode(val label: String, val mpvValue: String) {
-        HW_PLUS("HW+", "mediacodec-copy"),
-        HW("HW", "mediacodec"),
-        SW("SW", "no")
-    }
-
-    private enum class ColorTab { BASICO, MEJORA, PRESETS }
-
-    private lateinit var prefs: SharedPreferences
-    private val handler = Handler(Looper.getMainLooper())
-
-    // Vistas principales
-    private lateinit var rootLayout: FrameLayout
-    private lateinit var surfaceView: SurfaceView
-    private lateinit var tapOverlay: View
-    private lateinit var homeOverlay: FrameLayout
-    private lateinit var btnSelectVideo: TextView
-    private lateinit var controlsOverlay: FrameLayout
-    private lateinit var topBar: LinearLayout
-    private lateinit var bottomBar: LinearLayout
-    private lateinit var tvTitle: TextView
-    private lateinit var tvInfo: TextView
-    private lateinit var btnMenu: ImageButton
-    private lateinit var tvElapsed: TextView
-    private lateinit var tvEndTime: TextView
-    private lateinit var seekBar: SeekBar
-    private lateinit var btnLock: ImageButton
-    private lateinit var btnRestart: ImageButton
-    private lateinit var btnBackSkip: ImageButton
-    private lateinit var btnPlayPause: ImageButton
-    private lateinit var btnForwardSkip: ImageButton
-    private lateinit var btnNext: ImageButton
-    private lateinit var btnAspect: ImageButton
-    private lateinit var btnUnlock: TextView
-    private lateinit var tvBadge: TextView
-
-    // Menú ⋮
-    private lateinit var menuScrim: FrameLayout
-    private lateinit var menuPanel: LinearLayout
-    private lateinit var menuColor: TextView
-    private lateinit var menuSkip: TextView
-    private lateinit var menuDecoder: TextView
-    private lateinit var menuSpeed: TextView
-
-    // Panel de color
-    private lateinit var colorPanel: LinearLayout
-    private lateinit var tabBasico: TextView
-    private lateinit var tabMejora: TextView
-    private lateinit var tabPresets: TextView
-    private lateinit var btnCompare: TextView
-    private lateinit var btnResetColor: TextView
-    private lateinit var btnCloseColor: TextView
-    private lateinit var colorContentInner: LinearLayout
-
-    // Estado de reproducción
-    private var mpvInitialized = false
-    private var surfaceReady = false
-    private var inPlayer = false
-    private var controlsVisible = false
-    private var isLocked = false
-    private var isPaused = false
-    private var isSeeking = false
-    private var durationSec = 0.0
-    private var positionSec = 0.0
-    private var showRemaining = false
-    private var skipSeconds = 5
-    private var aspectMode = AspectMode.ORIGINAL
-    private var decoderMode = DecoderMode.HW_PLUS
-    private val speedOptions = doubleArrayOf(0.5, 0.75, 1.0, 1.25, 1.5, 2.0)
-    private var speedIndex = 2
-
-    // Playlist (permite usar >| cuando se eligen varios videos)
-    private val playlist = mutableListOf<Uri>()
-    private var currentIndex = -1
-    private var pendingUri: Uri? = null
-    private var currentFileSizeBytes: Long = -1L
-
-    // Estado de color y mejora
-    private var activeColorTab = ColorTab.BASICO
-    private var compareOriginal = false
-    private var brightness = 0
-    private var contrast = 0
-    private var saturation = 0
-    private var gamma = 0
-    private var hue = 0
-    private var sharpen = 0 // 0..20 (equivale a 0.0..2.0)
-    private var deband = false
-
-    // Áreas seguras (para que las barras de Android nunca tapen los controles)
-    private var safeTop = 0
-    private var safeBottom = 0
-    private var safeLeft = 0
-    private var safeRight = 0
-
-    private val autoHideRunnable = Runnable {
-        if (inPlayer && !isLocked && menuScrim.visibility != View.VISIBLE && colorPanel.visibility != View.VISIBLE) {
-            setControlsVisible(false)
-        }
-    }
-
-    private val hideBadgeRunnable = Runnable {
-        tvBadge.animate().alpha(0f).setDuration(160).withEndAction {
-            tvBadge.visibility = View.GONE
-        }.start()
-    }
-
-    private val refreshMetadataRunnable = Runnable {
-        updateVideoMetadata()
-    }
-
-    private val pickVideoLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode != RESULT_OK || result.data == null) return@registerForActivityResult
-        val data = result.data!!
-        val selected = mutableListOf<Uri>()
-
-        val clip = data.clipData
-        if (clip != null && clip.itemCount > 0) {
-            for (i in 0 until clip.itemCount) {
-                clip.getItemAt(i)?.uri?.let { selected.add(it) }
-            }
-        } else {
-            data.data?.let { selected.add(it) }
-        }
-
-        if (selected.isEmpty()) return@registerForActivityResult
-
-        playlist.clear()
-        playlist.addAll(selected)
-        currentIndex = 0
-        openPlayerWithUri(playlist[0])
+    private val picker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val d = if (res.resultCode == RESULT_OK) res.data else null ?: return@registerForActivityResult
+        val u = mutableListOf<Uri>()
+        d.clipData?.let { c -> for (i in 0 until c.itemCount) c.getItemAt(i)?.uri?.let(u::add) } ?: d.data?.let(u::add)
+        if (u.isNotEmpty()) { list.clear(); list.addAll(u); idx = 0; openPlayer(list[0]) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            window.attributes.layoutInDisplayCutoutMode =
-                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+            window.attributes.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         setContentView(R.layout.activity_main)
-
-        prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-        loadPreferences()
-
-        bindViews()
-        styleStaticViews()
-        setupSafeInsets()
-        setupListeners()
-        applyImmersiveMode()
-        updateColorPanelPosition()
-        renderColorTab()
-
-        surfaceView.holder.addCallback(this)
-        initMpv()
-
+        mpv = MpvCtl(this, getSharedPreferences("full_colors_prefs", MODE_PRIVATE))
+        initViews()
+        PlayerUi.watchInsets(this, root) { t, b, l, r -> sT = t; sB = b; sL = l; sR = r; padBars() }
+        PlayerUi.immersive(window, root); sv.holder.addCallback(this); mpv.init(this)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                when {
-                    menuScrim.visibility == View.VISIBLE -> closeMenu()
-                    colorPanel.visibility == View.VISIBLE -> closeColorPanel()
-                    isLocked -> showBadge("Pantalla bloqueada")
-                    inPlayer -> exitToHome()
-                    else -> {
-                        isEnabled = false
-                        onBackPressedDispatcher.onBackPressed()
-                    }
-                }
+            override fun handleOnBackPressed() = when {
+                menuScrim.visibility == View.VISIBLE -> closeMenu()
+                drawer.isOpen() -> closeColor()
+                locked -> toast("Pantalla bloqueada")
+                inPl -> exitHome()
+                else -> { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
             }
         })
     }
-
-    override fun onResume() {
-        super.onResume()
-        applyImmersiveMode()
+    override fun onResume() { super.onResume(); PlayerUi.immersive(window, root) }
+    override fun onWindowFocusChanged(f: Boolean) { super.onWindowFocusChanged(f); if (f) PlayerUi.immersive(window, root) }
+    override fun onConfigurationChanged(c: Configuration) {
+        super.onConfigurationChanged(c); PlayerUi.immersive(window, root)
+        val fb = PlayerUi.fallbackInsets(this); sT = max(sT, fb[0]); sB = fb[1]; sL = fb[2]; sR = fb[3]; padBars()
+        drawer.layout(sT, sB, sR); h.postDelayed({ PlayerUi.immersive(window, root) }, 120)
     }
+    override fun onDestroy() { h.removeCallbacksAndMessages(null); mpv.destroy(this); super.onDestroy() }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) applyImmersiveMode()
-    }
+    private fun <T : View> f(id: Int): T = findViewById(id)
+    private fun initViews() {
+        root = f(R.id.rootLayout); sv = f(R.id.surfaceView); home = f(R.id.homeOverlay); ctrls = f(R.id.controlsOverlay)
+        topBar = f(R.id.topBar); botBar = f(R.id.bottomBar); tvTitle = f(R.id.tvTitle); tvInfo = f(R.id.tvInfo)
+        tvEl = f(R.id.tvElapsed); tvEnd = f(R.id.tvEndTime); bar = f(R.id.seekBar)
+        btnBack = f(R.id.btnBackSkip); btnPlay = f(R.id.btnPlayPause); btnFwd = f(R.id.btnForwardSkip)
+        btnUnlock = f(R.id.btnUnlock); badge = f(R.id.tvBadge); menuScrim = f(R.id.menuScrim); menuPanel = f(R.id.menuPanel)
+        mSkip = f(R.id.menuSkip); mDec = f(R.id.menuDecoder); mSpd = f(R.id.menuSpeed)
+        val btnSel: TextView = f(R.id.btnSelectVideo); val btnMenu: ImageButton = f(R.id.btnMenu)
+        val btnLock: ImageButton = f(R.id.btnLock); val btnRst: ImageButton = f(R.id.btnRestart)
+        val btnNext: ImageButton = f(R.id.btnNext); val btnAsp: ImageButton = f(R.id.btnAspect)
+        drawer = ColorDrawer(this, mpv, f(R.id.colorPanel), f(R.id.tabBasico), f(R.id.tabMejora), f(R.id.tabPresets),
+            f(R.id.btnCompare), f(R.id.btnResetColor), f(R.id.btnCloseColor), f(R.id.colorContentInner), ::toast, ::closeColor)
 
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        applyImmersiveMode()
-        updateSafeInsetsFallback()
-        updateColorPanelPosition()
-        handler.postDelayed({ applyImmersiveMode() }, 120)
-    }
+        btnSel.background = PlayerUi.box(this, Color.WHITE, 0, 0, 8f)
+        badge.background = PlayerUi.box(this, 0xCC111111.toInt(), 0x33FFFFFF, 1, 8f)
+        btnUnlock.background = PlayerUi.box(this, 0xD9111111.toInt(), 0x55FFFFFF, 1, 20f)
+        menuPanel.background = PlayerUi.box(this, 0xF50B0B0B.toInt(), 0x2EFFFFFF, 1, 10f)
+        PlayerUi.styleSeek(this, bar, 2f, 10f)
+        btnMenu.setImageDrawable(PlayerUi.menuDots(this)); btnLock.setImageDrawable(PlayerUi.lock(this))
+        btnRst.setImageDrawable(PlayerUi.edge(this, false)); btnNext.setImageDrawable(PlayerUi.edge(this, true))
+        btnAsp.setImageDrawable(PlayerUi.aspect(this)); updSkip(); updPlay(); updMenu()
 
-    override fun onDestroy() {
-        handler.removeCallbacksAndMessages(null)
-        if (mpvInitialized) {
-            try {
-                MPVLib.removeObserver(this)
-                MPVLib.detachSurface()
-                MPVLib.destroy()
-            } catch (_: Exception) {
+        btnSel.setOnClickListener { picker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "video/*"; putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true) }) }
+        f<View>(R.id.tapOverlay).setOnClickListener {
+            if (!inPl) return@setOnClickListener
+            when { locked -> toggleUnlock(); menuScrim.visibility == View.VISIBLE -> closeMenu(); drawer.isOpen() -> closeColor(); else -> setCtrls(!cVis, !cVis) }
+        }
+        btnMenu.setOnClickListener { resetHide(); if (menuScrim.visibility == View.VISIBLE) closeMenu() else { updMenu(); menuScrim.visibility = View.VISIBLE; h.removeCallbacks(autoHide) } }
+        menuScrim.setOnClickListener { closeMenu() }
+        f<TextView>(R.id.menuColor).setOnClickListener { closeMenu(); drawer.show(sT, sB, sR); h.removeCallbacks(autoHide) }
+        mSkip.setOnClickListener { mpv.skip = if (mpv.skip == 5) 10 else 5; mpv.save(); updSkip(); updMenu(); toast("Salto: ${mpv.skip}s"); closeMenu() }
+        mDec.setOnClickListener { mpv.dec = MpvCtl.Dec.entries[(mpv.dec.ordinal + 1) % MpvCtl.Dec.entries.size]; mpv.save(); mpv.set("hwdec", mpv.dec.mpv); updMenu(); toast("Decodificador: ${mpv.dec.label}"); closeMenu() }
+        mSpd.setOnClickListener { mpv.spIdx = (mpv.spIdx + 1) % mpv.speeds.size; mpv.set("speed", String.format(Locale.US, "%.2f", mpv.speeds[mpv.spIdx])); updMenu(); toast("Velocidad: ${PlayerUi.fmtSpeed(mpv.speeds[mpv.spIdx])}"); closeMenu() }
+        btnLock.setOnClickListener { locked = true; closeMenu(); closeColor(); setCtrls(false); btnUnlock.visibility = View.VISIBLE; btnUnlock.alpha = 1f; toast("Pantalla bloqueada") }
+        btnUnlock.setOnClickListener { locked = false; btnUnlock.visibility = View.GONE; setCtrls(true, true); toast("Pantalla desbloqueada") }
+        btnRst.setOnClickListener { mpv.cmd("seek", "0", "absolute"); pos = 0.0; updTimes(); toast("Inicio"); resetHide() }
+        btnBack.setOnClickListener { mpv.cmd("seek", "-${mpv.skip}", "relative"); toast("-${mpv.skip}s"); resetHide() }
+        btnPlay.setOnClickListener { mpv.cmd("cycle", "pause"); resetHide() }
+        btnFwd.setOnClickListener { mpv.cmd("seek", "${mpv.skip}", "relative"); toast("+${mpv.skip}s"); resetHide() }
+        btnNext.setOnClickListener { if (list.size <= 1) toast("Solo hay 1 video") else { idx = (idx + 1) % list.size; load(list[idx]); setCtrls(true, true) }; resetHide() }
+        btnAsp.setOnClickListener { mpv.asp = MpvCtl.Aspect.entries[(mpv.asp.ordinal + 1) % MpvCtl.Aspect.entries.size]; mpv.applyAsp(); toast(mpv.asp.label); resetHide() }
+        tvEnd.setOnClickListener { mpv.showRem = !mpv.showRem; mpv.save(); updTimes(); resetHide() }
+        bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(b: SeekBar?, p: Int, u: Boolean) {
+                if (u && dur > 0.0) { val t = (p / 1000.0) * dur; tvEl.text = PlayerUi.fmtTime(t); tvEnd.text = if (mpv.showRem) "-${PlayerUi.fmtTime(max(0.0, dur - t))}" else PlayerUi.fmtTime(dur) }
             }
-            mpvInitialized = false
-        }
-        super.onDestroy()
+            override fun onStartTrackingTouch(b: SeekBar?) { seeking = true; h.removeCallbacks(autoHide) }
+            override fun onStopTrackingTouch(b: SeekBar?) { if (dur > 0.0 && b != null) { pos = (b.progress / 1000.0) * dur; mpv.cmd("seek", String.format(Locale.US, "%.2f", pos), "absolute") }; seeking = false; resetHide() }
+        })
     }
 
-    private fun loadPreferences() {
-        skipSeconds = if (prefs.getInt(KEY_SKIP_SECONDS, 5) == 10) 10 else 5
-        showRemaining = prefs.getBoolean(KEY_SHOW_REMAINING, false)
-        val savedHwdec = prefs.getString(KEY_HWDEC, DecoderMode.HW_PLUS.mpvValue)
-        decoderMode = DecoderMode.entries.firstOrNull { it.mpvValue == savedHwdec } ?: DecoderMode.HW_PLUS
-        brightness = prefs.getInt(KEY_BRIGHTNESS, 0)
-        contrast = prefs.getInt(KEY_CONTRAST, 0)
-        saturation = prefs.getInt(KEY_SATURATION, 0)
-        gamma = prefs.getInt(KEY_GAMMA, 0)
-        hue = prefs.getInt(KEY_HUE, 0)
-        sharpen = prefs.getInt(KEY_SHARPEN, 0)
-        deband = prefs.getBoolean(KEY_DEBAND, false)
+    private fun padBars() {
+        topBar.setPadding(sL, sT, sR, 0); botBar.setPadding(sL, 0, sR, sB)
+        (menuPanel.layoutParams as FrameLayout.LayoutParams).apply { topMargin = sT + PlayerUi.dp(this@MainActivity, 56f); marginEnd = sR + PlayerUi.dp(this@MainActivity, 12f); menuPanel.layoutParams = this }
+        (btnUnlock.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = max(sB, PlayerUi.dp(this@MainActivity, 40f)) + PlayerUi.dp(this@MainActivity, 20f); btnUnlock.layoutParams = this }
     }
-
-    private fun savePreferences() {
-        prefs.edit()
-            .putInt(KEY_SKIP_SECONDS, skipSeconds)
-            .putBoolean(KEY_SHOW_REMAINING, showRemaining)
-            .putString(KEY_HWDEC, decoderMode.mpvValue)
-            .putInt(KEY_BRIGHTNESS, brightness)
-            .putInt(KEY_CONTRAST, contrast)
-            .putInt(KEY_SATURATION, saturation)
-            .putInt(KEY_GAMMA, gamma)
-            .putInt(KEY_HUE, hue)
-            .putInt(KEY_SHARPEN, sharpen)
-            .putBoolean(KEY_DEBAND, deband)
-            .apply()
+    private fun openPlayer(u: Uri) { inPl = true; locked = false; btnUnlock.visibility = View.GONE; home.visibility = View.GONE; ctrls.visibility = View.VISIBLE; PlayerUi.immersive(window, root); setCtrls(true, true); if (svOk) load(u) else pending = u }
+    private fun load(u: Uri) {
+        tvTitle.text = mpv.queryTitle(u); tvInfo.text = "Cargando..."; pos = 0.0; dur = 0.0; bar.progress = 0; updTimes()
+        if (!mpv.loadFd(u)) { toast("No se pudo abrir el video"); return }
+        h.removeCallbacks(metaRun); h.postDelayed(metaRun, 500); h.postDelayed(metaRun, 1300)
     }
-
-    private fun bindViews() {
-        rootLayout = findViewById(R.id.rootLayout)
-        surfaceView = findViewById(R.id.surfaceView)
-        tapOverlay = findViewById(R.id.tapOverlay)
-        homeOverlay = findViewById(R.id.homeOverlay)
-        btnSelectVideo = findViewById(R.id.btnSelectVideo)
-        controlsOverlay = findViewById(R.id.controlsOverlay)
-        topBar = findViewById(R.id.topBar)
-        bottomBar = findViewById(R.id.bottomBar)
-        tvTitle = findViewById(R.id.tvTitle)
-        tvInfo = findViewById(R.id.tvInfo)
-        btnMenu = findViewById(R.id.btnMenu)
-        tvElapsed = findViewById(R.id.tvElapsed)
-        tvEndTime = findViewById(R.id.tvEndTime)
-        seekBar = findViewById(R.id.seekBar)
-        btnLock = findViewById(R.id.btnLock)
-        btnRestart = findViewById(R.id.btnRestart)
-        btnBackSkip = findViewById(R.id.btnBackSkip)
-        btnPlayPause = findViewById(R.id.btnPlayPause)
-        btnForwardSkip = findViewById(R.id.btnForwardSkip)
-        btnNext = findViewById(R.id.btnNext)
-        btnAspect = findViewById(R.id.btnAspect)
-        btnUnlock = findViewById(R.id.btnUnlock)
-        tvBadge = findViewById(R.id.tvBadge)
-
-        menuScrim = findViewById(R.id.menuScrim)
-        menuPanel = findViewById(R.id.menuPanel)
-        menuColor = findViewById(R.id.menuColor)
-        menuSkip = findViewById(R.id.menuSkip)
-        menuDecoder = findViewById(R.id.menuDecoder)
-        menuSpeed = findViewById(R.id.menuSpeed)
-
-        colorPanel = findViewById(R.id.colorPanel)
-        tabBasico = findViewById(R.id.tabBasico)
-        tabMejora = findViewById(R.id.tabMejora)
-        tabPresets = findViewById(R.id.tabPresets)
-        btnCompare = findViewById(R.id.btnCompare)
-        btnResetColor = findViewById(R.id.btnResetColor)
-        btnCloseColor = findViewById(R.id.btnCloseColor)
-        colorContentInner = findViewById(R.id.colorContentInner)
+    private fun exitHome() { inPl = false; locked = false; btnUnlock.visibility = View.GONE; closeMenu(); closeColor(); h.removeCallbacks(autoHide); h.removeCallbacks(metaRun); mpv.cmd("stop"); ctrls.visibility = View.GONE; home.visibility = View.VISIBLE; PlayerUi.immersive(window, root) }
+    private fun setCtrls(s: Boolean, sc: Boolean = false) { cVis = s; h.removeCallbacks(autoHide); if (s) { ctrls.visibility = View.VISIBLE; ctrls.animate().alpha(1f).setDuration(180).start(); if (sc) resetHide() } else ctrls.animate().alpha(0f).setDuration(200).withEndAction { if (!cVis) ctrls.visibility = View.INVISIBLE }.start() }
+    private fun resetHide() { h.removeCallbacks(autoHide); if (inPl && cVis && !locked && menuScrim.visibility != View.VISIBLE && !drawer.isOpen()) h.postDelayed(autoHide, 2500L) }
+    private fun toggleUnlock() { if (btnUnlock.visibility == View.VISIBLE) btnUnlock.animate().alpha(0f).setDuration(150).withEndAction { btnUnlock.visibility = View.GONE }.start() else { btnUnlock.visibility = View.VISIBLE; btnUnlock.alpha = 0f; btnUnlock.animate().alpha(1f).setDuration(150).start() } }
+    private fun closeMenu() { menuScrim.visibility = View.GONE; resetHide() }
+    private fun closeColor() { drawer.hide(); resetHide() }
+    private fun updMenu() { mSkip.text = "Salto: ${mpv.skip}s"; mDec.text = "Decodificador: ${mpv.dec.label}"; mSpd.text = "Velocidad: ${PlayerUi.fmtSpeed(mpv.speeds[mpv.spIdx])}" }
+    private fun updSkip() { btnBack.setImageDrawable(PlayerUi.skip(this, mpv.skip, false)); btnFwd.setImageDrawable(PlayerUi.skip(this, mpv.skip, true)) }
+    private fun updPlay() { btnPlay.setImageDrawable(PlayerUi.play(this, paused)) }
+    private fun updTimes() {
+        if (seeking) return
+        val p = max(0.0, pos); val d = max(0.0, dur)
+        tvEl.text = PlayerUi.fmtTime(p); tvEnd.text = if (mpv.showRem && d > 0.0) "-${PlayerUi.fmtTime(max(0.0, d - p))}" else PlayerUi.fmtTime(d)
+        if (d > 0.0) bar.progress = ((p / d) * 1000.0).roundToInt().coerceIn(0, 1000)
     }
+    private fun toast(t: String) { h.removeCallbacks(hideBadge); badge.text = t; badge.visibility = View.VISIBLE; badge.alpha = 1f; h.postDelayed(hideBadge, 1200L) }
 
-    private fun styleStaticViews() {
-        // Botón principal de inicio (blanco puro sobre negro)
-        btnSelectVideo.background = roundedBox(Color.WHITE, 0, 0, 8f)
-
-        // Etiqueta temporal
-        tvBadge.background = roundedBox(Color.parseColor("#CC111111"), Color.parseColor("#33FFFFFF"), 1, 8f)
-
-        // Botón de desbloqueo
-        btnUnlock.background = roundedBox(Color.parseColor("#D9111111"), Color.parseColor("#55FFFFFF"), 1, 20f)
-
-        // Menú desplegable ⋮
-        menuPanel.background = roundedBox(Color.parseColor("#F50B0B0B"), Color.parseColor("#2EFFFFFF"), 1, 10f)
-
-        // Panel de color
-        colorPanel.background = roundedBox(Color.parseColor("#F50A0A0A"), Color.parseColor("#28FFFFFF"), 1, 0f)
-        btnCompare.background = roundedBox(Color.TRANSPARENT, Color.parseColor("#33FFFFFF"), 1, 6f)
-        btnResetColor.background = roundedBox(Color.TRANSPARENT, Color.parseColor("#22FFFFFF"), 1, 6f)
-
-        // Timeline minimalista monocromática (línea fina de 2dp + círculo pequeño blanco)
-        styleSeekBar(seekBar, 2f, 10f)
-
-        // Iconos vectoriales nítidos monocromáticos
-        btnMenu.setImageDrawable(MenuDotsIcon())
-        btnLock.setImageDrawable(LockIcon())
-        btnRestart.setImageDrawable(SkipEdgeIcon(isNext = false))
-        btnNext.setImageDrawable(SkipEdgeIcon(isNext = true))
-        btnAspect.setImageDrawable(AspectWindowIcon())
-        updateSkipIcons()
-        updatePlayPauseIcon()
-        updateMenuLabels()
+    override fun surfaceCreated(hd: SurfaceHolder) { svOk = true; if (mpv.ready) try { MPVLib.attachSurface(hd.surface); pending?.let { pending = null; load(it) } } catch (_: Exception) {} }
+    override fun surfaceChanged(hd: SurfaceHolder, f: Int, w: Int, ht: Int) { mpv.set("android-surface-size", "${w}x${ht}") }
+    override fun surfaceDestroyed(hd: SurfaceHolder) { svOk = false; if (mpv.ready) try { MPVLib.detachSurface() } catch (_: Exception) {} }
+    override fun eventProperty(property: String) {}
+    override fun eventProperty(property: String, value: Long) {}
+    override fun eventProperty(property: String, value: String) {}
+    override fun eventProperty(property: String, value: Boolean) { if (property == "pause") runOnUiThread { paused = value; updPlay() } }
+    override fun eventProperty(property: String, value: Double) {
+        when (property) { "time-pos" -> runOnUiThread { pos = value; updTimes() }; "duration" -> runOnUiThread { dur = value; updTimes(); if (inPl) tvInfo.text = mpv.readMeta() } }
     }
-
-    private fun styleSeekBar(bar: SeekBar, trackDp: Float, thumbDp: Float) {
-        val trackHeight = dp(trackDp)
-        val bgTrack = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            setColor(Color.parseColor("#4DFFFFFF"))
-            setSize(-1, trackHeight)
-            cornerRadius = trackHeight / 2f
-        }
-        val fgTrack = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            setColor(Color.WHITE)
-            setSize(-1, trackHeight)
-            cornerRadius = trackHeight / 2f
-        }
-        val progressClip = ClipDrawable(fgTrack, Gravity.START, ClipDrawable.HORIZONTAL)
-        val layers = LayerDrawable(arrayOf(bgTrack, progressClip)).apply {
-            setId(0, android.R.id.background)
-            setId(1, android.R.id.progress)
-            setLayerHeight(0, trackHeight)
-            setLayerHeight(1, trackHeight)
-            setLayerGravity(0, Gravity.CENTER_VERTICAL)
-            setLayerGravity(1, Gravity.CENTER_VERTICAL)
-        }
-        bar.progressDrawable = layers
-        bar.thumb = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(Color.WHITE)
-            setSize(dp(thumbDp), dp(thumbDp))
-        }
-    }
-
-    private fun applyImmersiveMode() {
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        val controller = WindowInsetsControllerCompat(window, rootLayout)
-        controller.systemBarsBehavior =
-            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller.hide(WindowInsetsCompat.Type.systemBars())
-
-        @Suppress("DEPRECATION")
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            window.decorView.systemUiVisibility = (
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                    or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                    or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                    or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                    or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                    or View.SYSTEM_UI_FLAG_FULLSCREEN
-                )
-        }
-    }
-
-    private fun setupSafeInsets() {
-        updateSafeInsetsFallback()
-        ViewCompat.setOnApplyWindowInsetsListener(rootLayout) { _, insets ->
-            val sys = insets.getInsetsIgnoringVisibility(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-            )
-            val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-            val statusDimen = getSystemDimen("status_bar_height", dp(24f))
-            val navDimen = getSystemDimen("navigation_bar_height", dp(48f))
-
-            safeTop = max(sys.top, statusDimen)
-            if (isLandscape) {
-                safeBottom = max(sys.bottom, 0)
-                safeLeft = max(sys.left, 0)
-                safeRight = max(sys.right, navDimen)
-            } else {
-                safeBottom = max(sys.bottom, navDimen)
-                safeLeft = max(sys.left, 0)
-                safeRight = max(sys.right, 0)
-            }
-            applySafePadding()
-            insets
-        }
-    }
-
-    private fun updateSafeInsetsFallback() {
-        val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val statusDimen = getSystemDimen("status_bar_height", dp(24f))
-        val navDimen = getSystemDimen("navigation_bar_height", dp(48f))
-        safeTop = max(safeTop, statusDimen)
-        if (isLandscape) {
-            safeBottom = 0
-            safeRight = max(safeRight, navDimen)
-        } else {
-            safeBottom = max(safeBottom, navDimen)
-            safeLeft = 0
-            safeRight = 0
-        }
-        applySafePadding()
-    }
-
-    private fun applySafePadding() {
-        // El fondo oscuro de las barras llega hasta el borde,
-        // pero el contenido queda siempre dentro del área segura.
-        topBar.setPadding(safeLeft, safeTop, safeRight, 0)
-        bottomBar.setPadding(safeLeft, 0, safeRight, safeBottom)
-
-        val menuLp = menuPanel.layoutParams as FrameLayout.LayoutParams
-        menuLp.topMargin = safeTop + dp(56f)
-        menuLp.marginEnd = safeRight + dp(12f)
-        menuPanel.layoutParams = menuLp
-
-        val unlockLp = btnUnlock.layoutParams as FrameLayout.LayoutParams
-        unlockLp.bottomMargin = max(safeBottom, dp(40f)) + dp(20f)
-        btnUnlock.layoutParams = unlockLp
-    }
-
-    private fun getSystemDimen(name: String, fallbackPx: Int): Int {
-        val id = resources.getIdentifier(name, "dimen", "android")
-        return if (id > 0) resources.getDimensionPixelSize(id) else fallbackPx
-    }
-
-    private fun setupListeners() {
-        btnSelectVideo.setOnClickListener {
-            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "video/*"
-                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-            }
-            pickVideoLauncher.launch(intent)
-        }
-
-        // Toque en pantalla: muestra u oculta los controles
-        tapOverlay.setOnClickListener {
-            if (!inPlayer) return@setOnClickListener
-            if (isLocked) {
-                toggleUnlockButton()
-                return@setOnClickListener
-            }
-            if (menuScrim.visibility == View.VISIBLE) {
-                closeMenu()
-                return@setOnClickListener
-            }
-            if (colorPanel.visibility == View.VISIBLE) 
+    override fun event(eventId: Int) {}
+}
