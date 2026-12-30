@@ -95,6 +95,24 @@ object PlayerUi {
         val g = dp(c, 6f).toFloat(); val r = dp(c, 1.8f).toFloat()
         cv.drawCircle(x, y - g, r, f); cv.drawCircle(x, y, r, f); cv.drawCircle(x, y + g, r, f)
     }
+    fun slidersIcon(c: Context) = icon(c, 22f) { cv, x, y, s, _ ->
+        s.strokeWidth = dp(c, 1.7f).toFloat()
+        val sz = dp(c, 18f).toFloat()
+        val u = sz / 24f
+        val ox = x - sz / 2f
+        val oy = y - sz / 2f
+        fun px(v: Float) = ox + v * u
+        fun py(v: Float) = oy + v * u
+        cv.drawLine(px(21f), py(4f), px(14f), py(4f), s)
+        cv.drawLine(px(10f), py(4f), px(3f), py(4f), s)
+        cv.drawLine(px(21f), py(12f), px(12f), py(12f), s)
+        cv.drawLine(px(8f), py(12f), px(3f), py(12f), s)
+        cv.drawLine(px(21f), py(20f), px(16f), py(20f), s)
+        cv.drawLine(px(12f), py(20f), px(3f), py(20f), s)
+        cv.drawLine(px(14f), py(2f), px(14f), py(6f), s)
+        cv.drawLine(px(8f), py(10f), px(8f), py(14f), s)
+        cv.drawLine(px(16f), py(18f), px(16f), py(22f), s)
+    }
     fun lock(c: Context) = icon(c, 20f) { cv, x, y, s, _ ->
         cv.drawRoundRect(RectF(x - dp(c, 6f), y - dp(c, 1f), x + dp(c, 6f), y + dp(c, 7.5f)), dp(c, 2f).toFloat(), dp(c, 2f).toFloat(), s)
         cv.drawArc(RectF(x - dp(c, 3.8f), y - dp(c, 7f), x + dp(c, 3.8f), y + dp(c, 1f)), 180f, 180f, false, s)
@@ -104,15 +122,31 @@ object PlayerUi {
         cv.drawLine(x + d * dp(c, 5.5f), y - h, x + d * dp(c, 5.5f), y + h, s)
         cv.drawPath(Path().apply { moveTo(x - d * dp(c, 5f), y - h); lineTo(x + d * dp(c, 2.5f), y); lineTo(x - d * dp(c, 5f), y + h); close() }, f)
     }
-    fun skip(c: Context, sec: Int, fwd: Boolean) = icon(c, 24f) { cv, x, y, s, _ ->
-        val r = dp(c, 8.2f).toFloat(); val rc = RectF(x - r, y - r, x + r, y + r)
-        if (fwd) {
-            cv.drawArc(rc, -55f, 285f, false, s); val ax = x + dp(c, 4.5f); val ay = y - dp(c, 6.8f)
-            cv.drawLine(ax, ay, ax - dp(c, 4.2f), ay - dp(c, 2f), s); cv.drawLine(ax, ay, ax - dp(c, 1.8f), ay + dp(c, 4f), s)
-        } else {
-            cv.drawArc(rc, -125f, -285f, false, s); val ax = x - dp(c, 4.5f); val ay = y - dp(c, 6.8f)
-            cv.drawLine(ax, ay, ax + dp(c, 4.2f), ay - dp(c, 2f), s); cv.drawLine(ax, ay, ax + dp(c, 1.8f), ay + dp(c, 4f), s)
+    fun skip(c: Context, sec: Int, fwd: Boolean) = icon(c, 26f) { cv, x, y, s, fl ->
+        val r = dp(c, 8.4f).toFloat()
+        val rc = RectF(x - r, y - r, x + r, y + r)
+        s.strokeWidth = dp(c, 2.0f).toFloat()
+        val tipDeg = if (fwd) -38.0 else -142.0
+        val sweep = if (fwd) -268f else 268f
+        cv.drawArc(rc, tipDeg.toFloat(), sweep, false, s)
+        val rad = Math.toRadians(tipDeg)
+        val dir = if (fwd) 1.0 else -1.0
+        val px = x + (r * cos(rad)).toFloat()
+        val py = y + (r * sin(rad)).toFloat()
+        val tx = (-sin(rad) * dir).toFloat()
+        val ty = (cos(rad) * dir).toFloat()
+        val nx = -ty
+        val ny = tx
+        val lead = dp(c, 1.9f).toFloat()
+        val back = dp(c, 4.2f).toFloat()
+        val half = dp(c, 3.6f).toFloat()
+        val path = Path().apply {
+            moveTo(px + tx * lead, py + ty * lead)
+            lineTo(px - tx * back + nx * half, py - ty * back + ny * half)
+            lineTo(px - tx * back - nx * half, py - ty * back - ny * half)
+            close()
         }
+        cv.drawPath(path, fl)
     }
     fun play(c: Context, paused: Boolean) = icon(c, 46f) { cv, x, y, s, f ->
         cv.drawCircle(x, y, dp(c, 20f).toFloat(), s)
@@ -156,7 +190,7 @@ object PlayerUi {
         val hd = LinearLayout(c).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(c, 5f) }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(c, 2f) }
         }
         hd.addView(TextView(c).apply {
             text = lbl; setTextColor(0xFFE0E0E0.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -240,21 +274,122 @@ object PlayerUi {
         card.setOnClickListener { onClick() }; p.addView(card)
     }
 
-        fun slider(c: Context, p: LinearLayout, lbl: String, init: Int, mn: Int, mx: Int, fmt: (Int) -> String = { "$it" }, onCh: (Int) -> Unit) {
-        val w = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(c, 10f) } }
-        val hd = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val tv = TextView(c).apply { text = fmt(init); setTextColor(0xFFA6A6A6.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f) }
-        hd.addView(TextView(c).apply { text = lbl; setTextColor(0xFFE0E0E0.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })
-        hd.addView(tv)
-        val sb = SeekBar(c).apply {
-            max = mx - mn; progress = init - mn; splitTrack = false; layoutParams = LinearLayout.LayoutParams(-1, dp(c, 30f))
-            styleSeek(c, this, 2f, 12f)
+        fun sliderF(
+        c: Context,
+        p: LinearLayout,
+        lbl: String,
+        init: Float,
+        mn: Float,
+        mx: Float,
+        unit: String = "",
+        onDrag: (Boolean) -> Unit = {},
+        onCh: (Float) -> Unit
+    ) {
+        var cur = ((init * 10f).roundToInt() / 10f).coerceIn(mn, mx)
+        val steps = ((mx - mn) * 10f).roundToInt()
+        fun fmt(v: Float) = (if (v > 0f) "+" else "") + String.format(Locale.US, "%.1f", v) + unit
+        val wrap = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(c, 5f) }
+        }
+        val hd = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(c, 2f), 0, dp(c, 2f), 0)
+        }
+        val labelTv = TextView(c).apply {
+            text = lbl; maxLines = 1; setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setShadowLayer(4f, 0f, 1f, 0xE6000000.toInt())
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        val valTv = TextView(c).apply {
+            text = fmt(cur); gravity = Gravity.END; maxLines = 1; setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setShadowLayer(4f, 0f, 1f, 0xE6000000.toInt())
+        }
+        var sb: SeekBar? = null
+        fun applyVal(nv: Float) {
+            cur = ((nv * 10f).roundToInt() / 10f).coerceIn(mn, mx)
+            valTv.text = fmt(cur)
+            sb?.progress = ((cur - mn) * 10f).roundToInt().coerceIn(0, steps)
+            onCh(cur)
+        }
+        fun stepBtn(sym: String, delta: Float) = TextView(c).apply {
+            text = sym; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            background = box(c, 0x66000000, 0x4DFFFFFF, 1, 6f)
+            layoutParams = LinearLayout.LayoutParams(dp(c, 26f), dp(c, 24f))
+            setOnClickListener { applyVal(cur + delta) }
+        }
+        valTv.setOnClickListener { applyVal(0f) }
+        val barRow = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(-1, dp(c, 28f))
+        }
+        sb = SeekBar(c).apply {
+            max = steps; progress = ((cur - mn) * 10f).roundToInt().coerceIn(0, steps)
+            splitTrack = false; setPadding(dp(c, 4f), 0, dp(c, 4f), 0)
+            layoutParams = LinearLayout.LayoutParams(0, dp(c, 28f), 1f)
+            styleSeek(c, this, 5f, 18f)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, v: Int, u: Boolean) { val r = v + mn; tv.text = fmt(r); if (u) onCh(r) }
-                override fun onStartTrackingTouch(s: SeekBar?) {}; override fun onStopTrackingTouch(s: SeekBar?) {}
+                override fun onProgressChanged(s: SeekBar?, v: Int, u: Boolean) {
+                    if (u) {
+                        cur = ((mn * 10f).roundToInt() + v) / 10f
+                        valTv.text = fmt(cur)
+                        onCh(cur)
+                    }
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) { onDrag(true) }
+                override fun onStopTrackingTouch(s: SeekBar?) { onDrag(false) }
             })
         }
-        w.addView(hd); w.addView(sb); p.addView(w)
+        hd.addView(labelTv); hd.addView(valTv)
+        barRow.addView(stepBtn("−", -0.1f)); barRow.addView(sb); barRow.addView(stepBtn("+", 0.1f))
+        wrap.addView(hd); wrap.addView(barRow); p.addView(wrap)
+    }
+
+    fun slider(
+        c: Context,
+        p: LinearLayout,
+        lbl: String,
+        init: Int,
+        mn: Int,
+        mx: Int,
+        fmt: (Int) -> String = { "$it" },
+        onDrag: (Boolean) -> Unit = {},
+        onCh: (Int) -> Unit
+    ) {
+        val wrap = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(c, 6f) }
+        }
+        val hd = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(c, 2f), 0, dp(c, 2f), 0)
+        }
+        val labelTv = TextView(c).apply {
+            text = lbl; maxLines = 1; setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setShadowLayer(4f, 0f, 1f, 0xE6000000.toInt())
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        val tv = TextView(c).apply {
+            text = fmt(init); gravity = Gravity.END
+            setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setShadowLayer(4f, 0f, 1f, 0xE6000000.toInt())
+        }
+        val sb = SeekBar(c).apply {
+            max = mx - mn; progress = init - mn; splitTrack = false
+            setPadding(dp(c, 4f), 0, dp(c, 4f), 0)
+            layoutParams = LinearLayout.LayoutParams(-1, dp(c, 28f))
+            styleSeek(c, this, 5f, 18f)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, v: Int, u: Boolean) { val r = v + mn; tv.text = fmt(r); if (u) onCh(r) }
+                override fun onStartTrackingTouch(s: SeekBar?) { onDrag(true) }
+                override fun onStopTrackingTouch(s: SeekBar?) { onDrag(false) }
+            })
+        }
+        hd.addView(labelTv); hd.addView(tv); wrap.addView(hd); wrap.addView(sb); p.addView(wrap)
     }
 
     fun toggle(c: Context, p: LinearLayout, lbl: String, init: Boolean, onTg: (Boolean) -> Unit) {

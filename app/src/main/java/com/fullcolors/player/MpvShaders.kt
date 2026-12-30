@@ -1,17 +1,23 @@
 package com.fullcolors.player
 
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sin
 
 object MpvShaders {
     fun build(
-        temp: Int, tint: Int, vib: Int, shd: Int, hi: Int, blk: Int,
+        br: Float, co: Float, sa: Float, ga: Float, hu: Float,
+        temp: Float, tint: Float, vib: Float, shd: Float, hi: Float, blk: Float,
         cas: Int, anime: Int, denoise: Int
     ): String? {
-        val hasGrade = temp != 0 || tint != 0 || vib != 0 || shd != 0 || hi != 0 || blk != 0
+        val hasBasic = abs(br) > 0.01f || abs(co) > 0.01f || abs(sa) > 0.01f || abs(ga) > 0.01f || abs(hu) > 0.01f
+        val hasExt = abs(temp) > 0.01f || abs(tint) > 0.01f || abs(vib) > 0.01f || abs(shd) > 0.01f || abs(hi) > 0.01f || abs(blk) > 0.01f
         val hasCas = cas > 0
         val hasAnime = anime > 0
         val hasDenoise = denoise > 0
-        if (!hasGrade && !hasCas && !hasAnime && !hasDenoise) return null
+        if (!hasBasic && !hasExt && !hasCas && !hasAnime && !hasDenoise) return null
 
         fun f(v: Double) = String.format(Locale.US, "%.4f", v)
         val sb = StringBuilder()
@@ -62,27 +68,71 @@ object MpvShaders {
             }
         }
 
-        if (hasGrade) {
-            val t = temp / 100.0
-            val ti = tint / 100.0
-            val v = vib / 100.0
-            val s = shd / 100.0
-            val h = hi / 100.0
-            val b = blk / 100.0 * 0.12
-            if (temp != 0) sb.appendLine("    rgb.r += ${f(t * 0.18)}; rgb.b -= ${f(t * 0.18)};")
-            if (tint != 0) sb.appendLine("    rgb.g -= ${f(ti * 0.12)}; rgb.r += ${f(ti * 0.06)}; rgb.b += ${f(ti * 0.06)};")
-            if (blk != 0) sb.appendLine("    rgb = (rgb - vec3(${f(b)})) / max(0.25, ${f(1.0 - b)});")
+        if (abs(ga) > 0.01f) {
+            val exp = 4.0.pow(-ga.toDouble() / 100.0)
+            sb.appendLine("    rgb = pow(max(rgb, vec3(0.0)), vec3(${f(exp)}));")
+        }
+
+        if (abs(co) > 0.01f) {
+            val mul = if (co <= 0f) (1.0 + co.toDouble() / 100.0).coerceAtLeast(0.0) else 1.0 + (co.toDouble() / 100.0) * 3.0
+            sb.appendLine("    rgb = (rgb - vec3(0.5)) * ${f(mul)} + vec3(0.5);")
+        }
+
+        if (abs(br) > 0.01f) {
+            sb.appendLine("    rgb = rgb + vec3(${f(br.toDouble() / 100.0)});")
+        }
+
+        if (abs(blk) > 0.01f) {
+            val b = (blk.toDouble() / 100.0) * 0.35
+            sb.appendLine("    rgb = (rgb - vec3(${f(b)})) / max(0.20, ${f(1.0 - b)});")
+        }
+
+        sb.appendLine("    rgb = clamp(rgb, 0.0, 1.0);")
+
+        if (abs(shd) > 0.01f || abs(hi) > 0.01f) {
+            sb.appendLine("    float lm = dot(rgb, vec3(0.2126, 0.7152, 0.0722));")
+            if (abs(shd) > 0.01f) sb.appendLine("    rgb += vec3(${f((shd.toDouble() / 100.0) * 0.50)} * (1.0 - lm) * (1.0 - lm));")
+            if (abs(hi) > 0.01f) sb.appendLine("    rgb += vec3(${f((hi.toDouble() / 100.0) * 0.50)} * lm * lm);")
             sb.appendLine("    rgb = clamp(rgb, 0.0, 1.0);")
-            if (shd != 0 || hi != 0 || vib != 0) {
-                sb.appendLine("    float lum = dot(rgb, vec3(0.2126, 0.7152, 0.0722));")
-                if (shd != 0) sb.appendLine("    rgb += vec3(${f(s * 0.25)} * (1.0 - lum) * (1.0 - lum));")
-                if (hi != 0) sb.appendLine("    rgb += vec3(${f(h * 0.25)} * lum * lum);")
-                if (vib != 0) {
-                    sb.appendLine("    float mx = max(rgb.r, max(rgb.g, rgb.b));")
-                    sb.appendLine("    float mn = min(rgb.r, min(rgb.g, rgb.b));")
-                    sb.appendLine("    float sat = mx - mn;")
-                    sb.appendLine("    rgb = mix(vec3(lum), rgb, max(0.0, 1.0 + ${f(v)} * (1.0 - sat)));")
-                }
+        }
+
+        if (abs(temp) > 0.01f) {
+            val t = (temp.toDouble() / 100.0) * 0.35
+            sb.appendLine("    rgb.r += ${f(t)}; rgb.b -= ${f(t)};")
+        }
+        if (abs(tint) > 0.01f) {
+            val ti = (tint.toDouble() / 100.0) * 0.25
+            sb.appendLine("    rgb.g -= ${f(ti)}; rgb.r += ${f(ti * 0.5)}; rgb.b += ${f(ti * 0.5)};")
+        }
+
+        if (abs(hu) > 0.01f) {
+            val rad = Math.toRadians(hu.toDouble())
+            val cs = cos(rad)
+            val sn = sin(rad)
+            val k = 1.0 / 3.0
+            val m = 0.57735027 * sn
+            val a = cs + k * (1.0 - cs)
+            val b1 = k * (1.0 - cs) - m
+            val c1 = k * (1.0 - cs) + m
+            sb.appendLine("    rgb = vec3(")
+            sb.appendLine("        rgb.r * ${f(a)} + rgb.g * ${f(b1)} + rgb.b * ${f(c1)},")
+            sb.appendLine("        rgb.r * ${f(c1)} + rgb.g * ${f(a)} + rgb.b * ${f(b1)},")
+            sb.appendLine("        rgb.r * ${f(b1)} + rgb.g * ${f(c1)} + rgb.b * ${f(a)}")
+            sb.appendLine("    );")
+        }
+
+        if (abs(sa) > 0.01f || abs(vib) > 0.01f) {
+            sb.appendLine("    float lSat = dot(rgb, vec3(0.2126, 0.7152, 0.0722));")
+            if (abs(sa) > 0.01f) {
+                val sMul = if (sa <= 0f) (1.0 + sa.toDouble() / 100.0).coerceAtLeast(0.0) else 1.0 + (sa.toDouble() / 100.0) * 1.5
+                sb.appendLine("    rgb = mix(vec3(lSat), rgb, ${f(sMul)});")
+            }
+            if (abs(vib) > 0.01f) {
+                val vAmt = (vib.toDouble() / 100.0) * 1.5
+                sb.appendLine("    float mx = max(rgb.r, max(rgb.g, rgb.b));")
+                sb.appendLine("    float mn = min(rgb.r, min(rgb.g, rgb.b));")
+                sb.appendLine("    float satAmt = mx - mn;")
+                sb.appendLine("    rgb = mix(vec3(lSat), rgb, max(0.0, 1.0 + ${f(vAmt)} * (1.0 - satAmt)));")
             }
         }
 

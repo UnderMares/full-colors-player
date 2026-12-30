@@ -34,12 +34,15 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
     var spIdx = 2
     var cmpOrig = false
 
-    var br = prefs.getInt("br", 0); var co = prefs.getInt("co", 0); var sa = prefs.getInt("sa", 0)
-    var ga = prefs.getInt("ga", 0); var hu = prefs.getInt("hu", 0)
+    // Básico (0.1 precision, unclamped true extremes via MpvShaders)
+    var br = prefs.getFloat("br_f", 0f); var co = prefs.getFloat("co_f", 0f); var sa = prefs.getFloat("sa_f", 0f)
+    var ga = prefs.getFloat("ga_f", 0f); var hu = prefs.getFloat("hu_f", 0f)
 
-    var tmp = prefs.getInt("tmp", 0); var tnt = prefs.getInt("tnt", 0); var vib = prefs.getInt("vib", 0)
-    var shd = prefs.getInt("shd", 0); var hi = prefs.getInt("hi", 0); var blk = prefs.getInt("blk", 0)
+    // Más (+ icon)
+    var tmp = prefs.getFloat("tmp_f", 0f); var tnt = prefs.getFloat("tnt_f", 0f); var vib = prefs.getFloat("vib_f", 0f)
+    var shd = prefs.getFloat("shd_f", 0f); var hi = prefs.getFloat("hi_f", 0f); var blk = prefs.getFloat("blk_f", 0f)
 
+    // Mejora y pruebas
     var sh = prefs.getInt("sh", 0)
     var cas = prefs.getInt("cas", 0)
     var anm = prefs.getInt("anm", 0)
@@ -55,8 +58,8 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
 
     fun save() = prefs.edit()
         .putInt("skip", skip).putBoolean("rem", showRem).putString("hwdec_v2", dec.mpv)
-        .putInt("br", br).putInt("co", co).putInt("sa", sa).putInt("ga", ga).putInt("hu", hu)
-        .putInt("tmp", tmp).putInt("tnt", tnt).putInt("vib", vib).putInt("shd", shd).putInt("hi", hi).putInt("blk", blk)
+        .putFloat("br_f", br).putFloat("co_f", co).putFloat("sa_f", sa).putFloat("ga_f", ga).putFloat("hu_f", hu)
+        .putFloat("tmp_f", tmp).putFloat("tnt_f", tnt).putFloat("vib_f", vib).putFloat("shd_f", shd).putFloat("hi_f", hi).putFloat("blk_f", blk)
         .putInt("sh", sh).putInt("cas", cas).putInt("anm", anm).putInt("dbLvl", dbLvl).putInt("dn", dn)
         .putInt("hdr", hdr).putInt("scl", scl).putBoolean("hp", hp).putBoolean("intp", intp).putBoolean("ultra", ultra)
         .apply()
@@ -96,9 +99,11 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
     fun applyAsp() { set("keepaspect", asp.ka); set("video-aspect-override", asp.ar); set("panscan", asp.ps) }
 
     fun applyColor(immediate: Boolean = false) {
+        // Keep mpv native color at 0 so MpvShaders handles the full unclamped range cleanly
+        listOf("brightness", "contrast", "saturation", "gamma", "hue").forEach { set(it, "0") }
+
         if (cmpOrig || ultra) {
-            listOf("brightness", "contrast", "saturation", "gamma", "hue", "sharpen").forEach { set(it, "0") }
-            set("deband", "no")
+            set("sharpen", "0"); set("deband", "no")
             set("scale", "bilinear"); set("cscale", "bilinear"); set("dscale", "bilinear")
             set("correct-downscaling", "no"); set("linear-downscaling", "no"); set("sigmoid-upscaling", "no")
             set("dither-depth", "no")
@@ -106,8 +111,7 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
             set("glsl-shaders", "")
             return
         }
-        set("brightness", "$br"); set("contrast", "$co"); set("saturation", "$sa")
-        set("gamma", "$ga"); set("hue", "$hu")
+
         set("sharpen", if (sh == 0) "0" else String.format(Locale.US, "%.1f", sh / 10.0))
 
         when (dbLvl) {
@@ -142,12 +146,12 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
         }
 
         shHandler.removeCallbacks(shRun)
-        if (immediate) pushShaderNow() else shHandler.postDelayed(shRun, 60L)
+        if (immediate) pushShaderNow() else shHandler.postDelayed(shRun, 55L)
     }
 
     private fun pushShaderNow() {
         if (!ready || cmpOrig || ultra) { set("glsl-shaders", ""); return }
-        val src = MpvShaders.build(tmp, tnt, vib, shd, hi, blk, cas, anm, dn)
+        val src = MpvShaders.build(br, co, sa, ga, hu, tmp, tnt, vib, shd, hi, blk, cas, anm, dn)
         if (src == null) { set("glsl-shaders", ""); return }
         try {
             shFlip = !shFlip
@@ -158,20 +162,20 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
     }
 
     fun resetAll() {
-        br = 0; co = 0; sa = 0; ga = 0; hu = 0
-        tmp = 0; tnt = 0; vib = 0; shd = 0; hi = 0; blk = 0
+        br = 0f; co = 0f; sa = 0f; ga = 0f; hu = 0f
+        tmp = 0f; tnt = 0f; vib = 0f; shd = 0f; hi = 0f; blk = 0f
         sh = 0; cas = 0; anm = 0; dbLvl = 0; dn = 0
         hdr = 0; scl = 0; hp = false; intp = false; ultra = false; cmpOrig = false
         applyColor(true); save()
     }
 
     fun applyFixedPreset(
-        b: Int, c: Int, s: Int, g: Int, u: Int,
-        tm: Int = 0, vb: Int = 0, sd: Int = 0, hl: Int = 0, bk: Int = 0,
+        b: Float, c: Float, s: Float, g: Float, u: Float,
+        tm: Float = 0f, vb: Float = 0f, sd: Float = 0f, hl: Float = 0f, bk: Float = 0f,
         sr: Int = 0, cs: Int = 0, an: Int = 0, db: Int = 0
     ) {
         br = b; co = c; sa = s; ga = g; hu = u
-        tmp = tm; tnt = 0; vib = vb; shd = sd; hi = hl; blk = bk
+        tmp = tm; tnt = 0f; vib = vb; shd = sd; hi = hl; blk = bk
         sh = sr; cas = cs; anm = an; dbLvl = db; dn = 0
         ultra = false; cmpOrig = false
         applyColor(true); save()
@@ -200,8 +204,9 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
         val cur = loadCustomPresets().toMutableList()
         val name = "Mi preset ${cur.size + 1}"
         val vals = JSONObject()
-            .put("br", br).put("co", co).put("sa", sa).put("ga", ga).put("hu", hu)
-            .put("tmp", tmp).put("tnt", tnt).put("vib", vib).put("shd", shd).put("hi", hi).put("blk", blk)
+            .put("br", br.toDouble()).put("co", co.toDouble()).put("sa", sa.toDouble()).put("ga", ga.toDouble()).put("hu", hu.toDouble())
+            .put("tmp", tmp.toDouble()).put("tnt", tnt.toDouble()).put("vib", vib.toDouble())
+            .put("shd", shd.toDouble()).put("hi", hi.toDouble()).put("blk", blk.toDouble())
             .put("sh", sh).put("cas", cas).put("anm", anm).put("dbLvl", dbLvl).put("dn", dn)
             .put("hdr", hdr).put("scl", scl).put("hp", hp).put("intp", intp)
         cur.add(0, CustomPreset("p_${System.currentTimeMillis()}", name, vals))
@@ -211,9 +216,10 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
 
     fun applyCustomPreset(p: CustomPreset) {
         val o = p.json
-        br = o.optInt("br", 0); co = o.optInt("co", 0); sa = o.optInt("sa", 0); ga = o.optInt("ga", 0); hu = o.optInt("hu", 0)
-        tmp = o.optInt("tmp", 0); tnt = o.optInt("tnt", 0); vib = o.optInt("vib", 0)
-        shd = o.optInt("shd", 0); hi = o.optInt("hi", 0); blk = o.optInt("blk", 0)
+        br = o.optDouble("br", 0.0).toFloat(); co = o.optDouble("co", 0.0).toFloat()
+        sa = o.optDouble("sa", 0.0).toFloat(); ga = o.optDouble("ga", 0.0).toFloat(); hu = o.optDouble("hu", 0.0).toFloat()
+        tmp = o.optDouble("tmp", 0.0).toFloat(); tnt = o.optDouble("tnt", 0.0).toFloat(); vib = o.optDouble("vib", 0.0).toFloat()
+        shd = o.optDouble("shd", 0.0).toFloat(); hi = o.optDouble("hi", 0.0).toFloat(); blk = o.optDouble("blk", 0.0).toFloat()
         sh = o.optInt("sh", 0); cas = o.optInt("cas", 0); anm = o.optInt("anm", 0)
         dbLvl = o.optInt("dbLvl", 0); dn = o.optInt("dn", 0)
         hdr = o.optInt("hdr", 0); scl = o.optInt("scl", 0)

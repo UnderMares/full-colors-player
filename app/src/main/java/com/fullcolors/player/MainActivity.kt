@@ -81,10 +81,10 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         btnBack = f(R.id.btnBackSkip); btnPlay = f(R.id.btnPlayPause); btnFwd = f(R.id.btnForwardSkip)
         btnUnlock = f(R.id.btnUnlock); badge = f(R.id.tvBadge); menuScrim = f(R.id.menuScrim); menuPanel = f(R.id.menuPanel)
         mSkip = f(R.id.menuSkip); mDec = f(R.id.menuDecoder); mSpd = f(R.id.menuSpeed)
-        val btnSel: TextView = f(R.id.btnSelectVideo); val btnMenu: ImageButton = f(R.id.btnMenu)
+        val btnSel: TextView = f(R.id.btnSelectVideo); val btnMenu: ImageButton = f(R.id.btnMenu); val btnColorQuick: ImageButton = f(R.id.btnColorQuick)
         val btnLock: ImageButton = f(R.id.btnLock); val btnRst: ImageButton = f(R.id.btnRestart)
         val btnNext: ImageButton = f(R.id.btnNext); val btnAsp: ImageButton = f(R.id.btnAspect)
-        drawer = ColorDrawer(this, mpv, f(R.id.colorPanel), f(R.id.tabBasico), f(R.id.tabMejora), f(R.id.tabPresets),
+        drawer = ColorDrawer(this, mpv, f(R.id.colorPanel), f(R.id.colorPanelTitle), f(R.id.colorTabsRow), f(R.id.tabBasico), f(R.id.tabMejora), f(R.id.tabPresets),
             f(R.id.tabMas), f(R.id.btnCompare), f(R.id.btnResetColor), f(R.id.btnCloseColor), f(R.id.colorContentInner), ::toast, ::closeColor)
 
         btnSel.background = PlayerUi.box(this, Color.WHITE, 0, 0, 8f)
@@ -92,7 +92,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         btnUnlock.background = PlayerUi.box(this, 0xD9111111.toInt(), 0x55FFFFFF, 1, 20f)
         menuPanel.background = PlayerUi.box(this, 0xF50B0B0B.toInt(), 0x2EFFFFFF, 1, 10f)
         PlayerUi.styleSeek(this, bar, 2f, 10f)
-        btnMenu.setImageDrawable(PlayerUi.menuDots(this)); btnLock.setImageDrawable(PlayerUi.lock(this))
+        btnColorQuick.setImageDrawable(PlayerUi.slidersIcon(this)); btnMenu.setImageDrawable(PlayerUi.menuDots(this)); btnLock.setImageDrawable(PlayerUi.lock(this))
         btnRst.setImageDrawable(PlayerUi.edge(this, false)); btnNext.setImageDrawable(PlayerUi.edge(this, true))
         btnAsp.setImageDrawable(PlayerUi.aspect(this)); updSkip(); updPlay(); updMenu()
 
@@ -101,9 +101,16 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
             if (!inPl) return@setOnClickListener
             when { locked -> toggleUnlock(); menuScrim.visibility == View.VISIBLE -> closeMenu(); drawer.isOpen() -> closeColor(); else -> setCtrls(!cVis, !cVis) }
         }
+        btnColorQuick.setOnClickListener {
+            closeMenu()
+            if (drawer.isOpen() && drawer.mode == ColorDrawer.Mode.COLOR) closeColor()
+            else { drawer.showMode(ColorDrawer.Mode.COLOR, sT, sB, sR); h.removeCallbacks(autoHide) }
+        }
         btnMenu.setOnClickListener { resetHide(); if (menuScrim.visibility == View.VISIBLE) closeMenu() else { updMenu(); menuScrim.visibility = View.VISIBLE; h.removeCallbacks(autoHide) } }
         menuScrim.setOnClickListener { closeMenu() }
-        f<TextView>(R.id.menuColor).setOnClickListener { closeMenu(); drawer.show(sT, sB, sR); h.removeCallbacks(autoHide) }
+        f<TextView>(R.id.menuColor).setOnClickListener { closeMenu(); drawer.showMode(ColorDrawer.Mode.COLOR, sT, sB, sR); h.removeCallbacks(autoHide) }
+        f<TextView>(R.id.menuMejora).setOnClickListener { closeMenu(); drawer.showMode(ColorDrawer.Mode.ENHANCE, sT, sB, sR); h.removeCallbacks(autoHide) }
+        f<TextView>(R.id.menuPresets).setOnClickListener { closeMenu(); drawer.showMode(ColorDrawer.Mode.PRESETS, sT, sB, sR); h.removeCallbacks(autoHide) }
         mSkip.setOnClickListener { mpv.skip = if (mpv.skip == 5) 10 else 5; mpv.save(); updSkip(); updMenu(); toast("Salto: ${mpv.skip}s"); closeMenu() }
         mDec.setOnClickListener { mpv.dec = MpvCtl.Dec.entries[(mpv.dec.ordinal + 1) % MpvCtl.Dec.entries.size]; mpv.save(); mpv.set("hwdec", mpv.dec.mpv); updMenu(); toast("Decodificador: ${mpv.dec.label}"); closeMenu() }
         mSpd.setOnClickListener { mpv.spIdx = (mpv.spIdx + 1) % mpv.speeds.size; mpv.set("speed", String.format(Locale.US, "%.2f", mpv.speeds[mpv.spIdx])); updMenu(); toast("Velocidad: ${PlayerUi.fmtSpeed(mpv.speeds[mpv.spIdx])}"); closeMenu() }
