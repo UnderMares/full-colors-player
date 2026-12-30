@@ -123,27 +123,21 @@ object PlayerUi {
         cv.drawPath(Path().apply { moveTo(x - d * dp(c, 5f), y - h); lineTo(x + d * dp(c, 2.5f), y); lineTo(x - d * dp(c, 5f), y + h); close() }, f)
     }
     fun skip(c: Context, sec: Int, fwd: Boolean) = icon(c, 26f) { cv, x, y, s, fl ->
-        val r = dp(c, 8.4f).toFloat()
-        val rc = RectF(x - r, y - r, x + r, y + r)
-        s.strokeWidth = dp(c, 2.0f).toFloat()
-        val tipDeg = if (fwd) -38.0 else -142.0
-        val sweep = if (fwd) -268f else 268f
-        cv.drawArc(rc, tipDeg.toFloat(), sweep, false, s)
-        val rad = Math.toRadians(tipDeg)
-        val dir = if (fwd) 1.0 else -1.0
-        val px = x + (r * cos(rad)).toFloat()
-        val py = y + (r * sin(rad)).toFloat()
-        val tx = (-sin(rad) * dir).toFloat()
-        val ty = (cos(rad) * dir).toFloat()
-        val nx = -ty
-        val ny = tx
-        val lead = dp(c, 1.9f).toFloat()
-        val back = dp(c, 4.2f).toFloat()
-        val half = dp(c, 3.6f).toFloat()
+        val cy = y + dp(c, 1.2f).toFloat()
+        val r = dp(c, 7.6f).toFloat()
+        val rc = RectF(x - r, cy - r, x + r, cy + r)
+        s.strokeWidth = dp(c, 2.1f).toFloat()
+        val sweep = if (fwd) -270f else 270f
+        cv.drawArc(rc, -90f, sweep, false, s)
+        val topY = cy - r
+        val d = if (fwd) 1f else -1f
+        val tipX = x + d * dp(c, 5.6f).toFloat()
+        val baseX = x - d * dp(c, 0.2f).toFloat()
+        val halfH = dp(c, 3.8f).toFloat()
         val path = Path().apply {
-            moveTo(px + tx * lead, py + ty * lead)
-            lineTo(px - tx * back + nx * half, py - ty * back + ny * half)
-            lineTo(px - tx * back - nx * half, py - ty * back - ny * half)
+            moveTo(tipX, topY)
+            lineTo(baseX, topY - halfH)
+            lineTo(baseX, topY + halfH)
             close()
         }
         cv.drawPath(path, fl)
@@ -283,6 +277,7 @@ object PlayerUi {
         mx: Float,
         unit: String = "",
         onDrag: (Boolean) -> Unit = {},
+        onCommit: () -> Unit = {},
         onCh: (Float) -> Unit
     ) {
         var cur = ((init * 10f).roundToInt() / 10f).coerceIn(mn, mx)
@@ -313,6 +308,7 @@ object PlayerUi {
             valTv.text = fmt(cur)
             sb?.progress = ((cur - mn) * 10f).roundToInt().coerceIn(0, steps)
             onCh(cur)
+            onCommit()
         }
         fun stepBtn(sym: String, delta: Float) = TextView(c).apply {
             text = sym; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
@@ -340,7 +336,7 @@ object PlayerUi {
                     }
                 }
                 override fun onStartTrackingTouch(s: SeekBar?) { onDrag(true) }
-                override fun onStopTrackingTouch(s: SeekBar?) { onDrag(false) }
+                override fun onStopTrackingTouch(s: SeekBar?) { onDrag(false); onCommit() }
             })
         }
         hd.addView(labelTv); hd.addView(valTv)

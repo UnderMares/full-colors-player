@@ -64,6 +64,11 @@ class ColorDrawer(
         )
     }
 
+    private fun commitColor() {
+        mpv.flushShader()
+        mpv.save()
+    }
+
     private fun syncCompareBtn() {
         btnCmp.setTextColor(if (mpv.cmpOrig) Color.BLACK else 0xFFEAEAEA.toInt())
         btnCmp.background = PlayerUi.box(
@@ -135,33 +140,62 @@ class ColorDrawer(
         when (mode) {
             Mode.COLOR -> when (sub) {
                 0 -> {
-                    PlayerUi.sliderF(act, body, "Brillo", mpv.br, -100f, 100f, "", ::setPanelAlpha) { mpv.br = it; mpv.applyColor(); mpv.save() }
-                    PlayerUi.sliderF(act, body, "Contraste", mpv.co, -100f, 200f, "", ::setPanelAlpha) { mpv.co = it; mpv.applyColor(); mpv.save() }
-                    PlayerUi.sliderF(act, body, "Saturación", mpv.sa, -100f, 200f, "", ::setPanelAlpha) { mpv.sa = it; mpv.applyColor(); mpv.save() }
+                    PlayerUi.sliderF(act, body, "Brillo", mpv.br, -100f, 100f, "", ::setPanelAlpha, ::commitColor) { mpv.br = it; mpv.applyColorOnly(false) }
+                    PlayerUi.sliderF(act, body, "Contraste", mpv.co, -100f, 200f, "", ::setPanelAlpha, ::commitColor) { mpv.co = it; mpv.applyColorOnly(false) }
+                    PlayerUi.sliderF(act, body, "Saturación", mpv.sa, -100f, 200f, "", ::setPanelAlpha, ::commitColor) { mpv.sa = it; mpv.applyColorOnly(false) }
                 }
                 1 -> {
-                    PlayerUi.sliderF(act, body, "Gamma", mpv.ga, -100f, 100f, "", ::setPanelAlpha) { mpv.ga = it; mpv.applyColor(); mpv.save() }
-                    PlayerUi.sliderF(act, body, "Tono (Hue)", mpv.hu, -180f, 180f, "°", ::setPanelAlpha) { mpv.hu = it; mpv.applyColor(); mpv.save() }
+                    PlayerUi.sliderF(act, body, "Gamma", mpv.ga, -100f, 100f, "", ::setPanelAlpha, ::commitColor) { mpv.ga = it; mpv.applyColorOnly(false) }
+                    PlayerUi.sliderF(act, body, "Tono (Hue)", mpv.hu, -180f, 180f, "°", ::setPanelAlpha, ::commitColor) { mpv.hu = it; mpv.applyColorOnly(false) }
                 }
                 2 -> {
-                    PlayerUi.sliderF(act, body, "Temperatura", mpv.tmp, -100f, 100f, "", ::setPanelAlpha) { mpv.tmp = it; mpv.applyColor(); mpv.save() }
-                    PlayerUi.sliderF(act, body, "Tinte", mpv.tnt, -100f, 100f, "", ::setPanelAlpha) { mpv.tnt = it; mpv.applyColor(); mpv.save() }
-                    PlayerUi.sliderF(act, body, "Vibrancia", mpv.vib, -100f, 200f, "", ::setPanelAlpha) { mpv.vib = it; mpv.applyColor(); mpv.save() }
+                    PlayerUi.sliderF(act, body, "Temperatura", mpv.tmp, -100f, 100f, "", ::setPanelAlpha, ::commitColor) { mpv.tmp = it; mpv.applyColorOnly(false) }
+                    PlayerUi.sliderF(act, body, "Tinte", mpv.tnt, -100f, 100f, "", ::setPanelAlpha, ::commitColor) { mpv.tnt = it; mpv.applyColorOnly(false) }
+                    PlayerUi.sliderF(act, body, "Vibrancia", mpv.vib, -100f, 200f, "", ::setPanelAlpha, ::commitColor) { mpv.vib = it; mpv.applyColorOnly(false) }
                 }
                 else -> {
-                    PlayerUi.sliderF(act, body, "Sombras", mpv.shd, -100f, 100f, "", ::setPanelAlpha) { mpv.shd = it; mpv.applyColor(); mpv.save() }
-                    PlayerUi.sliderF(act, body, "Luces", mpv.hi, -100f, 100f, "", ::setPanelAlpha) { mpv.hi = it; mpv.applyColor(); mpv.save() }
-                    PlayerUi.sliderF(act, body, "Nivel de negros", mpv.blk, -100f, 100f, "", ::setPanelAlpha) { mpv.blk = it; mpv.applyColor(); mpv.save() }
+                    PlayerUi.sliderF(act, body, "Sombras", mpv.shd, -100f, 100f, "", ::setPanelAlpha, ::commitColor) { mpv.shd = it; mpv.applyColorOnly(false) }
+                    PlayerUi.sliderF(act, body, "Luces", mpv.hi, -100f, 100f, "", ::setPanelAlpha, ::commitColor) { mpv.hi = it; mpv.applyColorOnly(false) }
+                    PlayerUi.sliderF(act, body, "Nivel de negros", mpv.blk, -100f, 100f, "", ::setPanelAlpha, ::commitColor) { mpv.blk = it; mpv.applyColorOnly(false) }
                 }
             }
-            Mode.ENHANCE -> when (sub) {
+            Mode.ENHANCE -> {
+                val hint = mpv.readHint()
+                val strip = LinearLayout(act).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding(PlayerUi.dp(act, 6f), PlayerUi.dp(act, 4f), PlayerUi.dp(act, 5f), PlayerUi.dp(act, 4f))
+                    background = PlayerUi.box(act, 0x24FFFFFF, 0x33FFFFFF, 1, 5f)
+                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = PlayerUi.dp(act, 6f) }
+                }
+                val hTv = TextView(act).apply {
+                    text = "${hint.label}: ${hint.tip}"
+                    setTextColor(0xFFEEEEEE.toInt())
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                    setShadowLayer(3f, 0f, 1f, 0xCC000000.toInt())
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                }
+                val applyBtn = TextView(act).apply {
+                    text = "Aplicar"; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                    background = PlayerUi.box(act, 0x66000000, 0x4DFFFFFF, 1, 4f)
+                    setPadding(PlayerUi.dp(act, 8f), PlayerUi.dp(act, 3f), PlayerUi.dp(act, 8f), PlayerUi.dp(act, 3f))
+                    layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginStart = PlayerUi.dp(act, 6f) }
+                    setOnClickListener {
+                        hint.apply()
+                        onToast("Recomendado aplicado")
+                        render()
+                    }
+                }
+                strip.addView(hTv); strip.addView(applyBtn)
+                body.addView(strip)
+                when (sub) {
                 0 -> {
                     PlayerUi.toggleNote(act, body, "Ultra Fluido (sin filtros)", "Desactiva shaders al instante", mpv.ultra) {
                         mpv.ultra = it; mpv.applyColor(true); mpv.save()
                         onToast(if (it) "Ultra Fluido activo" else "Filtros restaurados")
                     }
-                    PlayerUi.slider(act, body, "Nitidez clásica", mpv.sh, 0, 20, { String.format(Locale.US, "%.1f", it / 10.0) }, ::setPanelAlpha) { mpv.sh = it; mpv.applyColor(true); mpv.save() }
-                    PlayerUi.slider(act, body, "Nitidez adaptativa (CAS)", mpv.cas, 0, 100, { "$it%" }, ::setPanelAlpha) { mpv.cas = it; mpv.applyColor(); mpv.save() }
+                    PlayerUi.slider(act, body, "Nitidez clásica", mpv.sh, 0, 20, { String.format(Locale.US, "%.1f", it / 10.0) }, ::setPanelAlpha) { mpv.sh = it; mpv.applyEngine(); mpv.save() }
+                    PlayerUi.slider(act, body, "Nitidez adaptativa (CAS)", mpv.cas, 0, 100, { "$it%" }, ::setPanelAlpha) { mpv.cas = it; mpv.applyColorOnly(false); mpv.save() }
                 }
                 1 -> {
                     PlayerUi.chipRow(act, body, "Líneas / Anime", "prueba", listOf("Off", "Suave", "Fuerte"), mpv.anm) { mpv.anm = it; mpv.applyColor(true); mpv.save() }
@@ -172,7 +206,7 @@ class ColorDrawer(
                     PlayerUi.chipRow(act, body, "Mapeo HDR → SDR", null, listOf("Auto", "Off", "Brillo", "Cine"), mpv.hdr) { mpv.hdr = it; mpv.applyColor(true); mpv.save() }
                     PlayerUi.chipRow(act, body, "Escalado GPU", "Lanczos pesado", listOf("Bilin.", "Mitch.", "Spline", "Lanczos"), mpv.scl) { mpv.scl = it; mpv.applyColor(true); mpv.save() }
                     PlayerUi.toggleNote(act, body, "Alta precisión GPU (Dither)", null, mpv.hp) { mpv.hp = it; mpv.applyColor(true); mpv.save() }
-                    PlayerUi.toggleNote(act, body, "Interpolación 60 fps", "Experimental", mpv.intp) { mpv.intp = it; mpv.applyColor(true); mpv.save() }
+                }
                 }
             }
             Mode.PRESETS -> {

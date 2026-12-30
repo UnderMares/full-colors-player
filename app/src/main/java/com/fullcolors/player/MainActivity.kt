@@ -26,7 +26,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
     private lateinit var btnBack: ImageButton; private lateinit var btnPlay: ImageButton; private lateinit var btnFwd: ImageButton
     private lateinit var btnUnlock: TextView; private lateinit var badge: TextView
     private lateinit var menuScrim: FrameLayout; private lateinit var menuPanel: LinearLayout
-    private lateinit var mSkip: TextView; private lateinit var mDec: TextView; private lateinit var mSpd: TextView
+    private lateinit var mSkip: TextView; private lateinit var btnDec: TextView; private lateinit var mSpd: TextView
 
     private var svOk = false; private var inPl = false; private var cVis = false; private var locked = false
     private var paused = false; private var seeking = false; private var dur = 0.0; private var pos = 0.0; private var lastSec = -1; private var metaOk = false
@@ -80,7 +80,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         tvEl = f(R.id.tvElapsed); tvEnd = f(R.id.tvEndTime); bar = f(R.id.seekBar)
         btnBack = f(R.id.btnBackSkip); btnPlay = f(R.id.btnPlayPause); btnFwd = f(R.id.btnForwardSkip)
         btnUnlock = f(R.id.btnUnlock); badge = f(R.id.tvBadge); menuScrim = f(R.id.menuScrim); menuPanel = f(R.id.menuPanel)
-        mSkip = f(R.id.menuSkip); mDec = f(R.id.menuDecoder); mSpd = f(R.id.menuSpeed)
+        mSkip = f(R.id.menuSkip); btnDec = f(R.id.btnDecoderQuick); mSpd = f(R.id.menuSpeed)
         val btnSel: TextView = f(R.id.btnSelectVideo); val btnMenu: ImageButton = f(R.id.btnMenu); val btnColorQuick: ImageButton = f(R.id.btnColorQuick)
         val btnLock: ImageButton = f(R.id.btnLock); val btnRst: ImageButton = f(R.id.btnRestart)
         val btnNext: ImageButton = f(R.id.btnNext); val btnAsp: ImageButton = f(R.id.btnAspect)
@@ -91,6 +91,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         badge.background = PlayerUi.box(this, 0xCC111111.toInt(), 0x33FFFFFF, 1, 8f)
         btnUnlock.background = PlayerUi.box(this, 0xD9111111.toInt(), 0x55FFFFFF, 1, 20f)
         menuPanel.background = PlayerUi.box(this, 0xF50B0B0B.toInt(), 0x2EFFFFFF, 1, 10f)
+        btnDec.background = PlayerUi.box(this, 0x1AFFFFFF, 0x44FFFFFF, 1, 6f)
         PlayerUi.styleSeek(this, bar, 2f, 10f)
         btnColorQuick.setImageDrawable(PlayerUi.slidersIcon(this)); btnMenu.setImageDrawable(PlayerUi.menuDots(this)); btnLock.setImageDrawable(PlayerUi.lock(this))
         btnRst.setImageDrawable(PlayerUi.edge(this, false)); btnNext.setImageDrawable(PlayerUi.edge(this, true))
@@ -101,18 +102,22 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
             if (!inPl) return@setOnClickListener
             when { locked -> toggleUnlock(); menuScrim.visibility == View.VISIBLE -> closeMenu(); drawer.isOpen() -> closeColor(); else -> setCtrls(!cVis, !cVis) }
         }
+        btnDec.setOnClickListener {
+            closeMenu()
+            mpv.dec = MpvCtl.Dec.entries[(mpv.dec.ordinal + 1) % MpvCtl.Dec.entries.size]
+            mpv.save(); mpv.set("hwdec", mpv.dec.mpv); updMenu()
+            toast("Decodificador: ${mpv.dec.label}"); resetHide()
+        }
         btnColorQuick.setOnClickListener {
             closeMenu()
             if (drawer.isOpen() && drawer.mode == ColorDrawer.Mode.COLOR) closeColor()
-            else { drawer.showMode(ColorDrawer.Mode.COLOR, sT, sB, sR); h.removeCallbacks(autoHide) }
+            else openColor(ColorDrawer.Mode.COLOR)
         }
         btnMenu.setOnClickListener { resetHide(); if (menuScrim.visibility == View.VISIBLE) closeMenu() else { updMenu(); menuScrim.visibility = View.VISIBLE; h.removeCallbacks(autoHide) } }
         menuScrim.setOnClickListener { closeMenu() }
-        f<TextView>(R.id.menuColor).setOnClickListener { closeMenu(); drawer.showMode(ColorDrawer.Mode.COLOR, sT, sB, sR); h.removeCallbacks(autoHide) }
-        f<TextView>(R.id.menuMejora).setOnClickListener { closeMenu(); drawer.showMode(ColorDrawer.Mode.ENHANCE, sT, sB, sR); h.removeCallbacks(autoHide) }
-        f<TextView>(R.id.menuPresets).setOnClickListener { closeMenu(); drawer.showMode(ColorDrawer.Mode.PRESETS, sT, sB, sR); h.removeCallbacks(autoHide) }
+        f<TextView>(R.id.menuMejora).setOnClickListener { openColor(ColorDrawer.Mode.ENHANCE) }
+        f<TextView>(R.id.menuPresets).setOnClickListener { openColor(ColorDrawer.Mode.PRESETS) }
         mSkip.setOnClickListener { mpv.skip = if (mpv.skip == 5) 10 else 5; mpv.save(); updSkip(); updMenu(); toast("Salto: ${mpv.skip}s"); closeMenu() }
-        mDec.setOnClickListener { mpv.dec = MpvCtl.Dec.entries[(mpv.dec.ordinal + 1) % MpvCtl.Dec.entries.size]; mpv.save(); mpv.set("hwdec", mpv.dec.mpv); updMenu(); toast("Decodificador: ${mpv.dec.label}"); closeMenu() }
         mSpd.setOnClickListener { mpv.spIdx = (mpv.spIdx + 1) % mpv.speeds.size; mpv.set("speed", String.format(Locale.US, "%.2f", mpv.speeds[mpv.spIdx])); updMenu(); toast("Velocidad: ${PlayerUi.fmtSpeed(mpv.speeds[mpv.spIdx])}"); closeMenu() }
         btnLock.setOnClickListener { locked = true; closeMenu(); closeColor(); setCtrls(false); btnUnlock.visibility = View.VISIBLE; btnUnlock.alpha = 1f; toast("Pantalla bloqueada") }
         btnUnlock.setOnClickListener { locked = false; btnUnlock.visibility = View.GONE; setCtrls(true, true); toast("Pantalla desbloqueada") }
@@ -144,12 +149,13 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         h.removeCallbacks(metaRun); h.postDelayed(metaRun, 500); h.postDelayed(metaRun, 1300)
     }
     private fun exitHome() { inPl = false; locked = false; btnUnlock.visibility = View.GONE; closeMenu(); closeColor(); h.removeCallbacks(autoHide); h.removeCallbacks(metaRun); mpv.cmd("stop"); ctrls.visibility = View.GONE; home.visibility = View.VISIBLE; PlayerUi.immersive(window, root) }
-    private fun setCtrls(s: Boolean, sc: Boolean = false) { cVis = s; h.removeCallbacks(autoHide); if (s) { lastSec = -1; updTimes(); ctrls.visibility = View.VISIBLE; ctrls.animate().alpha(1f).setDuration(180).start(); if (sc) resetHide() } else ctrls.animate().alpha(0f).setDuration(200).withEndAction { if (!cVis) ctrls.visibility = View.INVISIBLE }.start() }
+    private fun setCtrls(s: Boolean, sc: Boolean = false) { cVis = s; h.removeCallbacks(autoHide); if (s) { lastSec = -1; updTimes(); botBar.visibility = if (drawer.isOpen()) View.GONE else View.VISIBLE; ctrls.visibility = View.VISIBLE; ctrls.animate().alpha(1f).setDuration(180).start(); if (sc) resetHide() } else ctrls.animate().alpha(0f).setDuration(200).withEndAction { if (!cVis) ctrls.visibility = View.INVISIBLE }.start() }
+    private fun openColor(m: ColorDrawer.Mode) { closeMenu(); drawer.showMode(m, sT, sB, sR); botBar.visibility = View.GONE; h.removeCallbacks(autoHide) }
     private fun resetHide() { h.removeCallbacks(autoHide); if (inPl && cVis && !locked && menuScrim.visibility != View.VISIBLE && !drawer.isOpen()) h.postDelayed(autoHide, 2500L) }
     private fun toggleUnlock() { if (btnUnlock.visibility == View.VISIBLE) btnUnlock.animate().alpha(0f).setDuration(150).withEndAction { btnUnlock.visibility = View.GONE }.start() else { btnUnlock.visibility = View.VISIBLE; btnUnlock.alpha = 0f; btnUnlock.animate().alpha(1f).setDuration(150).start() } }
     private fun closeMenu() { menuScrim.visibility = View.GONE; resetHide() }
-    private fun closeColor() { drawer.hide(); resetHide() }
-    private fun updMenu() { mSkip.text = "Salto: ${mpv.skip}s"; mDec.text = "Decodificador: ${mpv.dec.label}"; mSpd.text = "Velocidad: ${PlayerUi.fmtSpeed(mpv.speeds[mpv.spIdx])}" }
+    private fun closeColor() { drawer.hide(); if (inPl && !locked) botBar.visibility = View.VISIBLE; resetHide() }
+    private fun updMenu() { mSkip.text = "Salto: ${mpv.skip}s"; btnDec.text = mpv.dec.label; mSpd.text = "Velocidad: ${PlayerUi.fmtSpeed(mpv.speeds[mpv.spIdx])}" }
     private fun updSkip() { btnBack.setImageDrawable(PlayerUi.skip(this, mpv.skip, false)); btnFwd.setImageDrawable(PlayerUi.skip(this, mpv.skip, true)) }
     private fun updPlay() { btnPlay.setImageDrawable(PlayerUi.play(this, paused)) }
     private fun updTimes() {
