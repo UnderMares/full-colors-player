@@ -6,286 +6,505 @@
     android:background="#000000"
     android:keepScreenOn="true">
 
+    <!-- Superficie de video a pantalla completa real -->
     <SurfaceView
-        android:id="@+id/videoSurface"
+        android:id="@+id/surfaceView"
         android:layout_width="match_parent"
-        android:layout_height="match_parent" />
+        android:layout_height="match_parent"
+        android:layout_gravity="center" />
 
-    <TextView
-        android:id="@+id/emptyHint"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:gravity="center"
-        android:padding="24dp"
-        android:text="Full Colors Player\n\nToca &quot;Abrir&quot; para elegir un video"
-        android:textColor="#CCFFFFFF"
-        android:textSize="17sp" />
-
-    <LinearLayout
-        android:id="@+id/topBar"
+    <!-- Capa invisible para detectar toque en pantalla (mostrar/ocultar controles) -->
+    <View
+        android:id="@+id/tapOverlay"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top"
-        android:background="#B3000000"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="8dp">
+        android:layout_height="match_parent"
+        android:background="@android:color/transparent"
+        android:clickable="true"
+        android:focusable="true" />
 
-        <Button
-            android:id="@+id/btnOpen"
-            android:layout_width="wrap_content"
-            android:layout_height="40dp"
-            android:backgroundTint="#1E88E5"
-            android:text="Abrir"
-            android:textAllCaps="false"
-            android:textColor="#FFFFFF" />
-
-        <Space
-            android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="1" />
-
-        <Button
-            android:id="@+id/btnHwMode"
-            android:layout_width="wrap_content"
-            android:layout_height="40dp"
-            android:layout_marginEnd="8dp"
-            android:backgroundTint="#33FFFFFF"
-            android:text="HW+"
-            android:textAllCaps="false"
-            android:textColor="#FFFFFF" />
-
-        <Button
-            android:id="@+id/btnColor"
-            android:layout_width="wrap_content"
-            android:layout_height="40dp"
-            android:backgroundTint="#FF6D00"
-            android:text="Color"
-            android:textAllCaps="false"
-            android:textColor="#FFFFFF" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:id="@+id/bottomBar"
+    <!-- Capa de controles del reproductor -->
+    <FrameLayout
+        android:id="@+id/controlsOverlay"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom"
-        android:background="#B3000000"
-        android:orientation="vertical"
-        android:paddingHorizontal="12dp"
-        android:paddingTop="6dp"
-        android:paddingBottom="10dp">
+        android:layout_height="match_parent"
+        android:visibility="gone">
 
+        <!-- Barra superior oscura sólida -->
         <LinearLayout
+            android:id="@+id/topBar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_gravity="top"
+            android:background="#EB000000"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <TextView
-                android:id="@+id/txtTimePos"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="00:00"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp" />
-
-            <SeekBar
-                android:id="@+id/seekBar"
+            <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:max="1000" />
+                android:orientation="vertical"
+                android:paddingStart="16dp"
+                android:paddingTop="10dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="10dp">
 
-            <TextView
-                android:id="@+id/txtTimeDur"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="00:00"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp" />
+                <TextView
+                    android:id="@+id/tvTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:maxLines="1"
+                    android:text="Video"
+                    android:textColor="#FFFFFF"
+                    android:textSize="18sp" />
+
+                <TextView
+                    android:id="@+id/tvInfo"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif"
+                    android:lineSpacingExtra="2dp"
+                    android:maxLines="2"
+                    android:text="Cargando información..."
+                    android:textColor="#B0B0B0"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/btnMenu"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginEnd="6dp"
+                android:background="@android:color/transparent"
+                android:contentDescription="Ajustes"
+                android:scaleType="center" />
         </LinearLayout>
 
+        <!-- Línea divisoria sutil superior -->
+        <View
+            android:id="@+id/topDivider"
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_gravity="top"
+            android:background="#1FFFFFFF"
+            android:visibility="gone" />
+
+        <!-- Barra inferior oscura sólida -->
         <LinearLayout
+            android:id="@+id/bottomBar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center"
-            android:orientation="horizontal">
+            android:layout_gravity="bottom"
+            android:background="#E6000000"
+            android:orientation="vertical">
 
-            <Button
-                android:id="@+id/btnBack10"
-                android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:layout_marginEnd="12dp"
-                android:backgroundTint="#33FFFFFF"
-                android:text="-10s"
-                android:textAllCaps="false"
-                android:textColor="#FFFFFF" />
+            <!-- Línea minimalista de timeline + tiempos -->
+            <LinearLayout
+                android:id="@+id/timelineRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="12dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="2dp">
 
-            <Button
-                android:id="@+id/btnPlayPause"
-                android:layout_width="wrap_content"
-                android:layout_height="44dp"
-                android:backgroundTint="#1E88E5"
-                android:text="Pausa"
-                android:textAllCaps="false"
-                android:textColor="#FFFFFF" />
+                <TextView
+                    android:id="@+id/tvElapsed"
+                    android:layout_width="50dp"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif"
+                    android:gravity="start"
+                    android:text="00:00"
+                    android:textColor="#DCDCDC"
+                    android:textSize="11sp" />
 
-            <Button
-                android:id="@+id/btnFwd10"
-                android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:layout_marginStart="12dp"
-                android:backgroundTint="#33FFFFFF"
-                android:text="+10s"
-                android:textAllCaps="false"
-                android:textColor="#FFFFFF" />
+                <SeekBar
+                    android:id="@+id/seekBar"
+                    android:layout_width="0dp"
+                    android:layout_height="28dp"
+                    android:layout_weight="1"
+                    android:max="1000"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:splitTrack="false" />
+
+                <TextView
+                    android:id="@+id/tvEndTime"
+                    android:layout_width="50dp"
+                    android:layout_height="28dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:fontFamily="sans-serif"
+                    android:gravity="end|center_vertical"
+                    android:text="00:00"
+                    android:textColor="#DCDCDC"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <!-- Fila simétrica de 7 botones estilo BSPlayer -->
+            <LinearLayout
+                android:id="@+id/buttonsRow"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:paddingBottom="4dp">
+
+                <ImageButton
+                    android:id="@+id/btnLock"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:background="@android:color/transparent"
+                    android:contentDescription="Bloquear pantalla"
+                    android:scaleType="center" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:orientation="horizontal">
+
+                    <ImageButton
+                        android:id="@+id/btnRestart"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:background="@android:color/transparent"
+                        android:contentDescription="Empezar de nuevo"
+                        android:scaleType="center" />
+
+                    <ImageButton
+                        android:id="@+id/btnBackSkip"
+                        android:layout_width="42dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="2dp"
+                        android:background="@android:color/transparent"
+                        android:contentDescription="Retroceder"
+                        android:scaleType="center" />
+
+                    <ImageButton
+                        android:id="@+id/btnPlayPause"
+                        android:layout_width="50dp"
+                        android:layout_height="50dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_marginEnd="6dp"
+                        android:background="@android:color/transparent"
+                        android:contentDescription="Reproducir o pausar"
+                        android:scaleType="center" />
+
+                    <ImageButton
+                        android:id="@+id/btnForwardSkip"
+                        android:layout_width="42dp"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="2dp"
+                        android:background="@android:color/transparent"
+                        android:contentDescription="Avanzar"
+                        android:scaleType="center" />
+
+                    <ImageButton
+                        android:id="@+id/btnNext"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:background="@android:color/transparent"
+                        android:contentDescription="Siguiente video"
+                        android:scaleType="center" />
+                </LinearLayout>
+
+                <ImageButton
+                    android:id="@+id/btnAspect"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:background="@android:color/transparent"
+                    android:contentDescription="Relación de aspecto"
+                    android:scaleType="center" />
+            </LinearLayout>
         </LinearLayout>
-    </LinearLayout>
+    </FrameLayout>
 
-    <ScrollView
-        android:id="@+id/colorPanel"
-        android:layout_width="300dp"
+    <!-- Indicador discreto temporal (aspecto, salto, decodificador, velocidad) -->
+    <TextView
+        android:id="@+id/tvBadge"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="end|center_vertical"
-        android:layout_marginEnd="10dp"
-        android:background="#E6121212"
-        android:padding="14dp"
+        android:layout_gravity="center"
+        android:fontFamily="sans-serif-medium"
+        android:paddingStart="16dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="8dp"
+        android:textColor="#FFFFFF"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
+    <!-- Botón único de desbloqueo cuando la pantalla está bloqueada -->
+    <TextView
+        android:id="@+id/btnUnlock"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal|bottom"
+        android:layout_marginBottom="72dp"
+        android:clickable="true"
+        android:focusable="true"
+        android:fontFamily="sans-serif-medium"
+        android:paddingStart="20dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="20dp"
+        android:paddingBottom="10dp"
+        android:text="Desbloquear"
+        android:textColor="#FFFFFF"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
+    <!-- Menú desplegable monocromático (botón ⋮) -->
+    <FrameLayout
+        android:id="@+id/menuScrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@android:color/transparent"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/menuPanel"
+            android:layout_width="220dp"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|end"
+            android:layout_marginEnd="12dp"
+            android:orientation="vertical"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp">
+
+            <TextView
+                android:id="@+id/menuColor"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:fontFamily="sans-serif"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:text="Color y mejora"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/menuSkip"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:fontFamily="sans-serif"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:text="Salto: 5s"
+                android:textColor="#E5E5E5"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/menuDecoder"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:fontFamily="sans-serif"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:text="Decodificador: HW+"
+                android:textColor="#E5E5E5"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/menuSpeed"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:fontFamily="sans-serif"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:text="Velocidad: 1.0x"
+                android:textColor="#E5E5E5"
+                android:textSize="14sp" />
+        </LinearLayout>
+    </FrameLayout>
+
+    <!-- Panel de Color y Mejora (posición automática: abajo en vertical, derecha en horizontal) -->
+    <LinearLayout
+        android:id="@+id/colorPanel"
+        android:layout_width="match_parent"
+        android:layout_height="300dp"
+        android:layout_gravity="bottom"
+        android:clickable="true"
+        android:focusable="true"
+        android:orientation="vertical"
         android:visibility="gone">
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Color y Mejora"
-                    android:textColor="#FFFFFF"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
-
-                <Button
-                    android:id="@+id/btnResetColor"
-                    android:layout_width="wrap_content"
-                    android:layout_height="36dp"
-                    android:backgroundTint="#44FFFFFF"
-                    android:text="Reiniciar"
-                    android:textAllCaps="false"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp" />
-            </LinearLayout>
+            android:layout_height="42dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="14dp"
+            android:paddingEnd="10dp">
 
             <TextView
-                android:id="@+id/lblBrightness"
-                android:layout_width="match_parent"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="Brillo: 0"
-                android:textColor="#E0E0E0"
-                android:textSize="13sp" />
-            <SeekBar
-                android:id="@+id/seekBrightness"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:max="200"
-                android:progress="100" />
-
-            <TextView
-                android:id="@+id/lblContrast"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="Contraste: 0"
-                android:textColor="#E0E0E0"
-                android:textSize="13sp" />
-            <SeekBar
-                android:id="@+id/seekContrast"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:max="200"
-                android:progress="100" />
-
-            <TextView
-                android:id="@+id/lblSaturation"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="Saturación: 0"
-                android:textColor="#E0E0E0"
-                android:textSize="13sp" />
-            <SeekBar
-                android:id="@+id/seekSaturation"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:max="200"
-                android:progress="100" />
-
-            <TextView
-                android:id="@+id/lblGamma"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="Gamma: 0"
-                android:textColor="#E0E0E0"
-                android:textSize="13sp" />
-            <SeekBar
-                android:id="@+id/seekGamma"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:max="200"
-                android:progress="100" />
-
-            <TextView
-                android:id="@+id/lblHue"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="Tono (Hue): 0"
-                android:textColor="#E0E0E0"
-                android:textSize="13sp" />
-            <SeekBar
-                android:id="@+id/seekHue"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:max="200"
-                android:progress="100" />
-
-            <TextView
-                android:id="@+id/lblSharpen"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="Nitidez: 0%"
-                android:textColor="#E0E0E0"
-                android:textSize="13sp" />
-            <SeekBar
-                android:id="@+id/seekSharpen"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:max="150"
-                android:progress="0" />
-
-            <CheckBox
-                android:id="@+id/chkDeband"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:buttonTint="#FF6D00"
-                android:text="Deband (suavizar bandas)"
+                android:layout_weight="1"
+                android:fontFamily="sans-serif-medium"
+                android:text="Color y mejora"
                 android:textColor="#FFFFFF"
                 android:textSize="13sp" />
-        </LinearLayout>
-    </ScrollView>
 
-</FrameLayout>
+            <TextView
+                android:id="@+id/btnCompare"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginEnd="6dp"
+                android:fontFamily="sans-serif"
+                android:gravity="center"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:text="Original"
+                android:textColor="#BDBDBD"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/btnResetColor"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginEnd="4dp"
+                android:fontFamily="sans-serif"
+                android:gravity="center"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:text="Restablecer"
+                android:textColor="#BDBDBD"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/btnCloseColor"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:fontFamily="sans-serif"
+                android:gravity="center"
+                android:text="×"
+                android:textColor="#FFFFFF"
+                android:textSize="20sp" />
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="#1FFFFFFF" />
+
+        <LinearLayout
+            android:id="@+id/colorTabsRow"
+            android:layout_width="match_parent"
+            android:layout_height="36dp"
+            android:orientation="horizontal"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp">
+
+            <TextView
+                android:id="@+id/tabBasico"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:text="Básico"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/tabMejora"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:fontFamily="sans-serif"
+                android:gravity="center"
+                android:text="Mejora"
+                android:textColor="#888888"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/tabPresets"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:fontFamily="sans-serif"
+                android:gravity="center"
+                android:text="Presets"
+                android:textColor="#888888"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="#14FFFFFF" />
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:fillViewport="true">
+
+            <LinearLayout
+                android:id="@+id/colorContentInner"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingStart="14dp"
+                android:paddingTop="10dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="14dp" />
+        </ScrollView>
+    </LinearLayout>
+
+    <!-- Pantalla de inicio minimalista monocromática -->
+    <FrameLayout
+        android:id="@+id/homeOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#000000"
+        android:clickable="true"
+        android:focusable="true">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:letterSpacing="0.06"
+                android:text="FULL COLORS"
+                android:textColor="#FFFFFF"
+                android:textSize="22sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="sans-serif"
+                android:letterSpacing="0.18"
+                android:text="PLAYER"
+                android:textColor="#787878"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/btnSelectVideo"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:l
