@@ -70,6 +70,22 @@
                     android:textSize="13sp" />
             </LinearLayout>
 
+            <TextView
+                android:id="@+id/btnDecoderQuick"
+                android:layout_width="wrap_content"
+                android:layout_height="26dp"
+                android:layout_marginEnd="2dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:minWidth="36dp"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp"
+                android:text="HW"
+                android:textColor="#FFFFFF"
+                android:textSize="10.5sp" />
+
             <ImageButton
                 android:id="@+id/btnColorQuick"
                 android:layout_width="40dp"
@@ -282,17 +298,6 @@
             android:paddingBottom="6dp">
 
             <TextView
-                android:id="@+id/menuColor"
-                android:layout_width="match_parent"
-                android:layout_height="42dp"
-                android:gravity="center_vertical"
-                android:paddingStart="16dp"
-                android:paddingEnd="16dp"
-                android:text="Color"
-                android:textColor="#FFFFFF"
-                android:textSize="14sp" />
-
-            <TextView
                 android:id="@+id/menuMejora"
                 android:layout_width="match_parent"
                 android:layout_height="42dp"
@@ -322,17 +327,6 @@
                 android:paddingStart="16dp"
                 android:paddingEnd="16dp"
                 android:text="Salto: 5s"
-                android:textColor="#E5E5E5"
-                android:textSize="14sp" />
-
-            <TextView
-                android:id="@+id/menuDecoder"
-                android:layout_width="match_parent"
-                android:layout_height="44dp"
-                android:gravity="center_vertical"
-                android:paddingStart="16dp"
-                android:paddingEnd="16dp"
-                android:text="Decodificador: HW+"
                 android:textColor="#E5E5E5"
                 android:textSize="14sp" />
 
