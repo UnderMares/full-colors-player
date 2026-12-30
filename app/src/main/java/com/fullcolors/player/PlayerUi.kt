@@ -104,17 +104,15 @@ object PlayerUi {
         cv.drawLine(x + d * dp(c, 5.5f), y - h, x + d * dp(c, 5.5f), y + h, s)
         cv.drawPath(Path().apply { moveTo(x - d * dp(c, 5f), y - h); lineTo(x + d * dp(c, 2.5f), y); lineTo(x - d * dp(c, 5f), y + h); close() }, f)
     }
-    fun skip(c: Context, sec: Int, fwd: Boolean) = icon(c, 26f) { cv, x, y, s, _ ->
-        val r = dp(c, 8.5f).toFloat(); val rc = RectF(x - r, y - r, x + r, y + r)
+    fun skip(c: Context, sec: Int, fwd: Boolean) = icon(c, 24f) { cv, x, y, s, _ ->
+        val r = dp(c, 8.2f).toFloat(); val rc = RectF(x - r, y - r, x + r, y + r)
         if (fwd) {
-            cv.drawArc(rc, -60f, 290f, false, s); val ax = x + dp(c, 4f); val ay = y - dp(c, 7.6f)
-            cv.drawLine(ax, ay, ax - dp(c, 4.2f), ay - dp(c, 2.2f), s); cv.drawLine(ax, ay, ax - dp(c, 2f), ay + dp(c, 4f), s)
+            cv.drawArc(rc, -55f, 285f, false, s); val ax = x + dp(c, 4.5f); val ay = y - dp(c, 6.8f)
+            cv.drawLine(ax, ay, ax - dp(c, 4.2f), ay - dp(c, 2f), s); cv.drawLine(ax, ay, ax - dp(c, 1.8f), ay + dp(c, 4f), s)
         } else {
-            cv.drawArc(rc, -120f, -290f, false, s); val ax = x - dp(c, 4f); val ay = y - dp(c, 7.6f)
-            cv.drawLine(ax, ay, ax + dp(c, 4.2f), ay - dp(c, 2.2f), s); cv.drawLine(ax, ay, ax + dp(c, 2f), ay + dp(c, 4f), s)
+            cv.drawArc(rc, -125f, -285f, false, s); val ax = x - dp(c, 4.5f); val ay = y - dp(c, 6.8f)
+            cv.drawLine(ax, ay, ax + dp(c, 4.2f), ay - dp(c, 2f), s); cv.drawLine(ax, ay, ax + dp(c, 1.8f), ay + dp(c, 4f), s)
         }
-        val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER; textSize = dp(c, 8.5f).toFloat(); isFakeBoldText = true }
-        cv.drawText("$sec", x, y - (tp.descent() + tp.ascent()) / 2f, tp)
     }
     fun play(c: Context, paused: Boolean) = icon(c, 46f) { cv, x, y, s, f ->
         cv.drawCircle(x, y, dp(c, 20f).toFloat(), s)
@@ -134,7 +132,115 @@ object PlayerUi {
         }
     }
 
-    fun slider(c: Context, p: LinearLayout, lbl: String, init: Int, mn: Int, mx: Int, fmt: (Int) -> String = { "$it" }, onCh: (Int) -> Unit) {
+    fun plusIcon(c: Context, color: Int = Color.WHITE) = icon(c, 16f) { cv, x, y, s, _ ->
+        s.color = color
+        val r = dp(c, 5.2f).toFloat()
+        cv.drawLine(x - r, y, x + r, y, s)
+        cv.drawLine(x, y - r, x, y + r, s)
+    }
+
+    fun chipRow(
+        c: Context,
+        p: LinearLayout,
+        lbl: String,
+        note: String? = null,
+        items: List<String>,
+        initIdx: Int,
+        onSel: (Int) -> Unit
+    ) {
+        var cur = initIdx
+        val w = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(c, 10f) }
+        }
+        val hd = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(c, 5f) }
+        }
+        hd.addView(TextView(c).apply {
+            text = lbl; setTextColor(0xFFE0E0E0.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        })
+        if (!note.isNullOrBlank()) {
+            hd.addView(TextView(c).apply {
+                text = note; setTextColor(0xFF787878.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            })
+        }
+        val row = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(c, 3f), dp(c, 3f), dp(c, 3f), dp(c, 3f))
+            background = box(c, 0x14FFFFFF, 0x1FFFFFFF, 1, 7f)
+        }
+        val btns = mutableListOf<TextView>()
+        fun paint() {
+            btns.forEachIndexed { i, tv ->
+                val act = i == cur
+                tv.setTextColor(if (act) Color.BLACK else 0xFFA0A0A0.toInt())
+                tv.background = if (act) box(c, Color.WHITE, 0, 0, 5f) else null
+            }
+        }
+        items.forEachIndexed { i, title ->
+            val tv = TextView(c).apply {
+                text = title; gravity = Gravity.CENTER; maxLines = 1
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                layoutParams = LinearLayout.LayoutParams(0, dp(c, 26f), 1f)
+                setOnClickListener { cur = i; paint(); onSel(i) }
+            }
+            btns.add(tv); row.addView(tv)
+        }
+        paint(); w.addView(hd); w.addView(row); p.addView(w)
+    }
+
+    fun toggleNote(c: Context, p: LinearLayout, lbl: String, note: String?, init: Boolean, onTg: (Boolean) -> Unit) {
+        var on = init
+        val r = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(c, 12f), dp(c, 9f), dp(c, 12f), dp(c, 9f))
+            background = box(c, 0x14FFFFFF, 0x24FFFFFF, 1, 8f)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 2f); bottomMargin = dp(c, 8f) }
+        }
+        val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
+        col.addView(TextView(c).apply { text = lbl; setTextColor(0xFFE5E5E5.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f) })
+        if (!note.isNullOrBlank()) col.addView(TextView(c).apply { text = note; setTextColor(0xFF808080.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f) })
+        val st = TextView(c).apply {
+            text = if (on) "Activo" else "Off"
+            setTextColor(if (on) Color.WHITE else 0xFF888888.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setPadding(dp(c, 8f), 0, 0, 0)
+        }
+        r.addView(col); r.addView(st)
+        r.setOnClickListener {
+            on = !on
+            st.text = if (on) "Activo" else "Off"
+            st.setTextColor(if (on) Color.WHITE else 0xFF888888.toInt())
+            onTg(on)
+        }
+        p.addView(r)
+    }
+
+    fun presetRow(c: Context, p: LinearLayout, name: String, desc: String, onDel: (() -> Unit)?, onClick: () -> Unit) {
+        val card = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(c, 12f), dp(c, 9f), dp(c, 8f), dp(c, 9f))
+            background = box(c, 0x12FFFFFF, 0x22FFFFFF, 1, 8f)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(c, 7f) }
+        }
+        val info = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
+        info.addView(TextView(c).apply { text = name; setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f) })
+        info.addView(TextView(c).apply { text = desc; setTextColor(0xFF9A9A9A.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f) })
+        card.addView(info)
+        if (onDel != null) {
+            card.addView(TextView(c).apply {
+                text = "×"; gravity = Gravity.CENTER; setTextColor(0xFF888888.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                layoutParams = LinearLayout.LayoutParams(dp(c, 32f), dp(c, 32f))
+                setOnClickListener { onDel() }
+            })
+        }
+        card.setOnClickListener { onClick() }; p.addView(card)
+    }
+
+        fun slider(c: Context, p: LinearLayout, lbl: String, init: Int, mn: Int, mx: Int, fmt: (Int) -> String = { "$it" }, onCh: (Int) -> Unit) {
         val w = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(c, 10f) } }
         val hd = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val tv = TextView(c).apply { text = fmt(init); setTextColor(0xFFA6A6A6.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f) }

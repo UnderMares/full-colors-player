@@ -29,13 +29,13 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
     private lateinit var mSkip: TextView; private lateinit var mDec: TextView; private lateinit var mSpd: TextView
 
     private var svOk = false; private var inPl = false; private var cVis = false; private var locked = false
-    private var paused = false; private var seeking = false; private var dur = 0.0; private var pos = 0.0
+    private var paused = false; private var seeking = false; private var dur = 0.0; private var pos = 0.0; private var lastSec = -1; private var metaOk = false
     private val list = mutableListOf<Uri>(); private var idx = -1; private var pending: Uri? = null
     private var sT = 0; private var sB = 0; private var sL = 0; private var sR = 0
 
     private val autoHide = Runnable { if (inPl && !locked && menuScrim.visibility != View.VISIBLE && !drawer.isOpen()) setCtrls(false) }
     private val hideBadge = Runnable { badge.animate().alpha(0f).setDuration(150).withEndAction { badge.visibility = View.GONE }.start() }
-    private val metaRun = Runnable { if (inPl) tvInfo.text = mpv.readMeta() }
+    private val metaRun = Runnable { if (inPl) { tvInfo.text = mpv.readMeta(); metaOk = true } }
 
     private val picker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         if (res.resultCode != RESULT_OK) return@registerForActivityResult
@@ -85,7 +85,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         val btnLock: ImageButton = f(R.id.btnLock); val btnRst: ImageButton = f(R.id.btnRestart)
         val btnNext: ImageButton = f(R.id.btnNext); val btnAsp: ImageButton = f(R.id.btnAspect)
         drawer = ColorDrawer(this, mpv, f(R.id.colorPanel), f(R.id.tabBasico), f(R.id.tabMejora), f(R.id.tabPresets),
-            f(R.id.btnCompare), f(R.id.btnResetColor), f(R.id.btnCloseColor), f(R.id.colorContentInner), ::toast, ::closeColor)
+            f(R.id.tabMas), f(R.id.btnCompare), f(R.id.btnResetColor), f(R.id.btnCloseColor), f(R.id.colorContentInner), ::toast, ::closeColor)
 
         btnSel.background = PlayerUi.box(this, Color.WHITE, 0, 0, 8f)
         badge.background = PlayerUi.box(this, 0xCC111111.toInt(), 0x33FFFFFF, 1, 8f)
@@ -132,12 +132,12 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
     }
     private fun openPlayer(u: Uri) { inPl = true; locked = false; btnUnlock.visibility = View.GONE; home.visibility = View.GONE; ctrls.visibility = View.VISIBLE; PlayerUi.immersive(window, root); setCtrls(true, true); if (svOk) load(u) else pending = u }
     private fun load(u: Uri) {
-        tvTitle.text = mpv.queryTitle(u); tvInfo.text = "Cargando..."; pos = 0.0; dur = 0.0; bar.progress = 0; updTimes()
+        tvTitle.text = mpv.queryTitle(u); tvInfo.text = "Cargando..."; pos = 0.0; dur = 0.0; lastSec = -1; metaOk = false; bar.progress = 0; updTimes()
         if (!mpv.loadFd(u)) { toast("No se pudo abrir el video"); return }
         h.removeCallbacks(metaRun); h.postDelayed(metaRun, 500); h.postDelayed(metaRun, 1300)
     }
     private fun exitHome() { inPl = false; locked = false; btnUnlock.visibility = View.GONE; closeMenu(); closeColor(); h.removeCallbacks(autoHide); h.removeCallbacks(metaRun); mpv.cmd("stop"); ctrls.visibility = View.GONE; home.visibility = View.VISIBLE; PlayerUi.immersive(window, root) }
-    private fun setCtrls(s: Boolean, sc: Boolean = false) { cVis = s; h.removeCallbacks(autoHide); if (s) { ctrls.visibility = View.VISIBLE; ctrls.animate().alpha(1f).setDuration(180).start(); if (sc) resetHide() } else ctrls.animate().alpha(0f).setDuration(200).withEndAction { if (!cVis) ctrls.visibility = View.INVISIBLE }.start() }
+    private fun setCtrls(s: Boolean, sc: Boolean = false) { cVis = s; h.removeCallbacks(autoHide); if (s) { lastSec = -1; updTimes(); ctrls.visibility = View.VISIBLE; ctrls.animate().alpha(1f).setDuration(180).start(); if (sc) resetHide() } else ctrls.animate().alpha(0f).setDuration(200).withEndAction { if (!cVis) ctrls.visibility = View.INVISIBLE }.start() }
     private fun resetHide() { h.removeCallbacks(autoHide); if (inPl && cVis && !locked && menuScrim.visibility != View.VISIBLE && !drawer.isOpen()) h.postDelayed(autoHide, 2500L) }
     private fun toggleUnlock() { if (btnUnlock.visibility == View.VISIBLE) btnUnlock.animate().alpha(0f).setDuration(150).withEndAction { btnUnlock.visibility = View.GONE }.start() else { btnUnlock.visibility = View.VISIBLE; btnUnlock.alpha = 0f; btnUnlock.animate().alpha(1f).setDuration(150).start() } }
     private fun closeMenu() { menuScrim.visibility = View.GONE; resetHide() }
@@ -161,7 +161,21 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
     override fun eventProperty(property: String, value: String) {}
     override fun eventProperty(property: String, value: Boolean) { if (property == "pause") runOnUiThread { paused = value; updPlay() } }
     override fun eventProperty(property: String, value: Double) {
-        when (property) { "time-pos" -> runOnUiThread { pos = value; updTimes() }; "duration" -> runOnUiThread { dur = value; updTimes(); if (inPl) tvInfo.text = mpv.readMeta() } }
+        when (property) {
+            "time-pos" -> {
+                pos = value
+                val sec = value.toInt()
+                if (cVis && !seeking && sec != lastSec) {
+                    lastSec = sec
+                    runOnUiThread { updTimes() }
+                }
+            }
+            "duration" -> runOnUiThread {
+                dur = value
+                if (cVis) updTimes()
+                if (inPl && !metaOk) { tvInfo.text = mpv.readMeta(); metaOk = true }
+            }
+        }
     }
     override fun event(eventId: Int) {}
 }
