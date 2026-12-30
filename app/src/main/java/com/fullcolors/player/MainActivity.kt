@@ -38,7 +38,8 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
     private val metaRun = Runnable { if (inPl) tvInfo.text = mpv.readMeta() }
 
     private val picker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
-        val d = if (res.resultCode == RESULT_OK) res.data else null ?: return@registerForActivityResult
+        if (res.resultCode != RESULT_OK) return@registerForActivityResult
+        val d = res.data ?: return@registerForActivityResult
         val u = mutableListOf<Uri>()
         d.clipData?.let { c -> for (i in 0 until c.itemCount) c.getItemAt(i)?.uri?.let(u::add) } ?: d.data?.let(u::add)
         if (u.isNotEmpty()) { list.clear(); list.addAll(u); idx = 0; openPlayer(list[0]) }
