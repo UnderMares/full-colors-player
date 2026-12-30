@@ -42,7 +42,7 @@
                 android:orientation="vertical"
                 android:paddingStart="16dp"
                 android:paddingTop="10dp"
-                android:paddingEnd="8dp"
+                android:paddingEnd="4dp"
                 android:paddingBottom="10dp">
 
                 <TextView
@@ -71,10 +71,19 @@
             </LinearLayout>
 
             <ImageButton
-                android:id="@+id/btnMenu"
-                android:layout_width="44dp"
+                android:id="@+id/btnColorQuick"
+                android:layout_width="40dp"
                 android:layout_height="44dp"
-                android:layout_marginEnd="6dp"
+                android:layout_marginEnd="2dp"
+                android:background="@android:color/transparent"
+                android:contentDescription="Color"
+                android:scaleType="center" />
+
+            <ImageButton
+                android:id="@+id/btnMenu"
+                android:layout_width="40dp"
+                android:layout_height="44dp"
+                android:layout_marginEnd="4dp"
                 android:background="@android:color/transparent"
                 android:contentDescription="Ajustes"
                 android:scaleType="center" />
@@ -275,12 +284,34 @@
             <TextView
                 android:id="@+id/menuColor"
                 android:layout_width="match_parent"
-                android:layout_height="44dp"
+                android:layout_height="42dp"
                 android:gravity="center_vertical"
                 android:paddingStart="16dp"
                 android:paddingEnd="16dp"
-                android:text="Color y mejora"
+                android:text="Color"
                 android:textColor="#FFFFFF"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/menuMejora"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:text="Mejora"
+                android:textColor="#E5E5E5"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/menuPresets"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:text="Presets"
+                android:textColor="#E5E5E5"
                 android:textSize="14sp" />
 
             <TextView
@@ -321,7 +352,7 @@
     <LinearLayout
         android:id="@+id/colorPanel"
         android:layout_width="match_parent"
-        android:layout_height="300dp"
+        android:layout_height="218dp"
         android:layout_gravity="bottom"
         android:clickable="true"
         android:focusable="true"
@@ -330,20 +361,21 @@
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="42dp"
+            android:layout_height="28dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="14dp"
-            android:paddingEnd="10dp">
+            android:paddingStart="6dp"
+            android:paddingEnd="4dp">
 
             <TextView
+                android:id="@+id/colorPanelTitle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:fontFamily="sans-serif-medium"
-                android:text="Color y mejora"
+                android:text="Color"
                 android:textColor="#FFFFFF"
-                android:textSize="13sp" />
+                android:textSize="12sp" />
 
             <TextView
                 android:id="@+id/btnCompare"
@@ -387,53 +419,55 @@
         <LinearLayout
             android:id="@+id/colorTabsRow"
             android:layout_width="match_parent"
-            android:layout_height="40dp"
+            android:layout_height="26dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp">
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp">
 
             <TextView
                 android:id="@+id/tabBasico"
                 android:layout_width="0dp"
-                android:layout_height="30dp"
+                android:layout_height="20dp"
                 android:layout_weight="1"
                 android:fontFamily="sans-serif-medium"
                 android:gravity="center"
                 android:text="Básico"
                 android:textColor="#FFFFFF"
-                android:textSize="12sp" />
+                android:textSize="11sp" />
 
             <TextView
                 android:id="@+id/tabMejora"
                 android:layout_width="0dp"
-                android:layout_height="30dp"
+                android:layout_height="20dp"
                 android:layout_weight="1"
                 android:fontFamily="sans-serif-medium"
                 android:gravity="center"
-                android:text="Mejora"
-                android:textColor="#888888"
-                android:textSize="12sp" />
+                android:text="Más"
+                android:textColor="#CCCCCC"
+                android:textSize="11sp" />
 
             <TextView
                 android:id="@+id/tabPresets"
                 android:layout_width="0dp"
-                android:layout_height="30dp"
+                android:layout_height="20dp"
                 android:layout_weight="1"
                 android:fontFamily="sans-serif-medium"
                 android:gravity="center"
-                android:text="Presets"
-                android:textColor="#888888"
-                android:textSize="12sp" />
+                android:text="Tono"
+                android:textColor="#CCCCCC"
+                android:textSize="11sp" />
 
-            <ImageButton
+            <TextView
                 android:id="@+id/tabMas"
-                android:layout_width="34dp"
-                android:layout_height="30dp"
-                android:layout_marginStart="6dp"
-                android:background="@android:color/transparent"
-                android:contentDescription="Más ajustes de color"
-                android:scaleType="center" />
+                android:layout_width="0dp"
+                android:layout_height="20dp"
+                android:layout_weight="1"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:text="Luz"
+                android:textColor="#CCCCCC"
+                android:textSize="11sp" />
         </LinearLayout>
 
         <View
@@ -452,10 +486,10 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:paddingStart="14dp"
-                android:paddingTop="10dp"
-                android:paddingEnd="14dp"
-                android:paddingBottom="14dp" />
+                android:paddingStart="4dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="4dp"
+                android:paddingBottom="4dp" />
         </ScrollView>
     </LinearLayout>
 
