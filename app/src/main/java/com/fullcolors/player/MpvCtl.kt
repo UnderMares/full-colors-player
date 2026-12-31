@@ -26,7 +26,6 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
     private var shFlip = false
     private var shLoaded = false
     private var lastShaderSrc: String? = null
-    private var lastDb = -1
     private var lastHdr = -1
     private var lastScl = -1
     private var lastHp: Boolean? = null
@@ -53,7 +52,6 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
     var sh = prefs.getInt("sh", 0)
     var cas = prefs.getInt("cas", 0)
     var anm = prefs.getInt("anm", 0)
-    var dbLvl = prefs.getInt("dbLvl", 0)
     var dn = prefs.getInt("dn", 0)
     var hdr = prefs.getInt("hdr", 0)
     var scl = prefs.getInt("scl", 0)
@@ -66,7 +64,7 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
         .putInt("skip", skip).putBoolean("rem", showRem).putString("hwdec_v2", dec.mpv)
         .putFloat("br_f", br).putFloat("co_f", co).putFloat("sa_f", sa).putFloat("ga_f", ga).putFloat("hu_f", hu)
         .putFloat("tmp_f", tmp).putFloat("tnt_f", tnt).putFloat("vib_f", vib).putFloat("shd_f", shd).putFloat("hi_f", hi).putFloat("blk_f", blk)
-        .putInt("sh", sh).putInt("cas", cas).putInt("anm", anm).putInt("dbLvl", dbLvl).putInt("dn", dn)
+        .putInt("sh", sh).putInt("cas", cas).putInt("anm", anm).putInt("dn", dn)
         .putInt("hdr", hdr).putInt("scl", scl).putBoolean("hp", hp).putBoolean("ultra", ultra)
         .apply()
 
@@ -81,9 +79,12 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
                 "scale" to "bilinear", "cscale" to "bilinear", "dscale" to "bilinear",
                 "correct-downscaling" to "no", "linear-downscaling" to "no", "sigmoid-upscaling" to "no",
                 "dither-depth" to "no", "deband" to "no",
-                "video-sync" to "audio", "framedrop" to "vo",
-                "vd-lavc-fast" to "yes", "vd-lavc-threads" to "4",
-                "demuxer-max-bytes" to "16MiB", "demuxer-max-back-bytes" to "8MiB",
+                "fbo-format" to "rgba8", "cache" to "yes",
+                "video-sync" to "audio", "framedrop" to "decoder+vo",
+                "hr-seek" to "no", "hr-seek-framedrop" to "yes",
+                "vd-lavc-fast" to "yes", "vd-lavc-dr" to "yes", "vd-lavc-threads" to "6",
+                "demuxer-max-bytes" to "48MiB", "demuxer-max-back-bytes" to "16MiB",
+                "demuxer-readahead-secs" to "4",
                 "keep-open" to "yes", "sub-auto" to "fuzzy"
             ).forEach { MPVLib.setOptionString(it.key, it.value) }
             MPVLib.init(); MPVLib.addObserver(obs)
@@ -118,12 +119,12 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
             clearShader()
             return
         }
-        // Instant zero-lag native GPU uniforms for base range (no shader recompile, zero flash)
+        // Native GPU uniforms for brightness/contrast/gamma; saturation & hue run in //!HOOK OUTPUT so they work on zero-copy mediacodec HW!
         setNum("brightness", br.coerceIn(-100f, 100f))
         setNum("contrast", co.coerceIn(-100f, 100f))
-        setNum("saturation", sa.coerceIn(-100f, 100f))
+        setNum("saturation", 0f)
         setNum("gamma", ga.coerceIn(-100f, 100f))
-        setNum("hue", (hu * (100f / 180f)).coerceIn(-100f, 100f))
+        setNum("hue", 0f)
 
         shHandler.removeCallbacks(shRun)
         if (immediate) pushShaderNow() else shHandler.postDelayed(shRun, 95L)
@@ -138,16 +139,6 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
         val effSh = if (cmpOrig || ultra) 0 else sh
         set("sharpen", if (effSh == 0) "0" else String.format(Locale.US, "%.1f", effSh / 10.0))
 
-        val effDb = if (cmpOrig || ultra) 0 else dbLvl
-        if (effDb != lastDb) {
-            lastDb = effDb
-            when (effDb) {
-                1 -> { set("deband", "yes"); set("deband-iterations", "1"); set("deband-threshold", "35"); set("deband-range", "12"); set("deband-grain", "8") }
-                2 -> { set("deband", "yes"); set("deband-iterations", "2"); set("deband-threshold", "48"); set("deband-range", "16"); set("deband-grain", "18") }
-                3 -> { set("deband", "yes"); set("deband-iterations", "4"); set("deband-threshold", "64"); set("deband-range", "20"); set("deband-grain", "32") }
-                else -> set("deband", "no")
-            }
-        }
 
         val effHdr = if (cmpOrig || ultra) 0 else hdr
         if (effHdr != lastHdr) {
@@ -192,8 +183,7 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
     private fun pushShaderNow() {
         if (!ready || cmpOrig || ultra) { clearShader(); return }
         val extraCo = (co - 100f).coerceAtLeast(0f)
-        val extraSa = (sa - 100f).coerceAtLeast(0f)
-        val src = MpvShaders.build(extraCo, extraSa, tmp, tnt, vib, shd, hi, blk, cas, anm, dn)
+        val src = MpvShaders.build(extraCo, sa, hu, tmp, tnt, vib, shd, hi, blk, cas, anm, dn)
         if (src == null) { clearShader(); return }
         if (src == lastShaderSrc && shLoaded) return
         try {
@@ -209,7 +199,7 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
     fun resetAll() {
         br = 0f; co = 0f; sa = 0f; ga = 0f; hu = 0f
         tmp = 0f; tnt = 0f; vib = 0f; shd = 0f; hi = 0f; blk = 0f
-        sh = 0; cas = 0; anm = 0; dbLvl = 0; dn = 0
+        sh = 0; cas = 0; anm = 0; dn = 0
         hdr = 0; scl = 0; hp = false; ultra = false; cmpOrig = false
         applyColor(true); save()
     }
@@ -217,12 +207,12 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
     fun applyFixedPreset(
         b: Float = 0f, c: Float = 0f, s: Float = 0f, g: Float = 0f, u: Float = 0f,
         tm: Float = 0f, ti: Float = 0f, vb: Float = 0f, sd: Float = 0f, hl: Float = 0f, bk: Float = 0f,
-        sr: Int = 0, cs: Int = 0, an: Int = 0, db: Int = 0, dnL: Int = 0,
+        sr: Int = 0, cs: Int = 0, an: Int = 0, dnL: Int = 0,
         hdrM: Int = 0, sc: Int = 0, hpOn: Boolean = false
     ) {
         br = b; co = c; sa = s; ga = g; hu = u
         tmp = tm; tnt = ti; vib = vb; shd = sd; hi = hl; blk = bk
-        sh = sr; cas = cs; anm = an; dbLvl = db; dn = dnL
+        sh = sr; cas = cs; anm = an; dn = dnL
         hdr = hdrM; scl = sc; hp = hpOn
         ultra = false; cmpOrig = false
         applyColor(true); save()
@@ -254,7 +244,7 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
             .put("br", br.toDouble()).put("co", co.toDouble()).put("sa", sa.toDouble()).put("ga", ga.toDouble()).put("hu", hu.toDouble())
             .put("tmp", tmp.toDouble()).put("tnt", tnt.toDouble()).put("vib", vib.toDouble())
             .put("shd", shd.toDouble()).put("hi", hi.toDouble()).put("blk", blk.toDouble())
-            .put("sh", sh).put("cas", cas).put("anm", anm).put("dbLvl", dbLvl).put("dn", dn)
+            .put("sh", sh).put("cas", cas).put("anm", anm).put("dn", dn)
             .put("hdr", hdr).put("scl", scl).put("hp", hp)
         cur.add(0, CustomPreset("p_${System.currentTimeMillis()}", name, vals))
         saveCustomPresets(cur)
@@ -268,7 +258,7 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
         tmp = o.optDouble("tmp", 0.0).toFloat(); tnt = o.optDouble("tnt", 0.0).toFloat(); vib = o.optDouble("vib", 0.0).toFloat()
         shd = o.optDouble("shd", 0.0).toFloat(); hi = o.optDouble("hi", 0.0).toFloat(); blk = o.optDouble("blk", 0.0).toFloat()
         sh = o.optInt("sh", 0); cas = o.optInt("cas", 0); anm = o.optInt("anm", 0)
-        dbLvl = o.optInt("dbLvl", 0); dn = o.optInt("dn", 0)
+        dn = o.optInt("dn", 0)
         hdr = o.optInt("hdr", 0); scl = o.optInt("scl", 0)
         hp = o.optBoolean("hp", false)
         ultra = false; cmpOrig = false
@@ -300,8 +290,8 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
     }
 
     fun readHint(): VideoHint {
-        if (!ready) return VideoHint("Video estándar", "Probá Deband Suave + CAS 25%.") {
-            ultra = false; dbLvl = 1; cas = 25; applyColor(true); save()
+        if (!ready) return VideoHint("Video estándar", "Probá CAS 25% + escalado Mitchell.") {
+            ultra = false; cas = 25; scl = 1; applyColor(true); save()
         }
         val codec = (MPVLib.getPropertyString("video-codec") ?: "").lowercase(Locale.US)
         val w = MPVLib.getPropertyInt("width") ?: 0
@@ -321,24 +311,24 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
                     ultra = true; applyColor(true); save()
                 }
             pri.contains("2020") || bits >= 10 ->
-                VideoHint("Video HDR $bits-bit", "Probá Mapeo Cine + Deband Suave.") {
-                    ultra = false; hdr = 3; dbLvl = 1; applyColor(true); save()
+                VideoHint("Video HDR $bits-bit", "Probá Mapeo Cine + CAS 25%.") {
+                    ultra = false; hdr = 3; cas = 25; applyColor(true); save()
                 }
             isOld ->
-                VideoHint("Video antiguo / baja res.", "Probá Denoise Suave + Deband Suave + Nitidez 0.5.") {
-                    ultra = false; dn = 1; dbLvl = 1; sh = 5; applyColor(true); save()
+                VideoHint("Video antiguo / baja res.", "Probá Denoise Suave + Nitidez 0.5.") {
+                    ultra = false; dn = 1; sh = 5; applyColor(true); save()
                 }
             brMbps > 0.0 && ((minSide >= 1000 && brMbps < 4.0) || (minSide >= 680 && brMbps < 2.0)) ->
-                VideoHint("Video comprimido", "Probá Deband Suave + CAS 35%.") {
-                    ultra = false; dbLvl = 1; cas = 35; applyColor(true); save()
+                VideoHint("Video comprimido", "Probá CAS 35% + Dither.") {
+                    ultra = false; cas = 35; hp = true; applyColor(true); save()
                 }
             minSide >= 700 ->
                 VideoHint("Video HD limpio", "Probá CAS 30% + escalado Mitchell.") {
                     ultra = false; cas = 30; scl = 1; applyColor(true); save()
                 }
             else ->
-                VideoHint("Video estándar", "Probá Deband Suave + CAS 25%.") {
-                    ultra = false; dbLvl = 1; cas = 25; applyColor(true); save()
+                VideoHint("Video estándar", "Probá CAS 25% + Mitchell.") {
+                    ultra = false; cas = 25; scl = 1; applyColor(true); save()
                 }
         }
     }

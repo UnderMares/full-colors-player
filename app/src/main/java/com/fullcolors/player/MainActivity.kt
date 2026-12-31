@@ -31,7 +31,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
     private lateinit var btnBack: ImageButton; private lateinit var btnPlay: ImageButton; private lateinit var btnFwd: ImageButton
     private lateinit var btnUnlock: TextView; private lateinit var badge: TextView
     private lateinit var menuScrim: FrameLayout; private lateinit var menuPanel: LinearLayout
-    private lateinit var mSkip: TextView; private lateinit var btnDec: TextView; private lateinit var mSpd: TextView
+    private lateinit var btnSkipQ: TextView; private lateinit var btnDec: TextView; private lateinit var mSpd: TextView
 
     private var svOk = false; private var inPl = false; private var cVis = false; private var locked = false
     private var paused = false; private var seeking = false; private var dur = 0.0; private var pos = 0.0; private var lastSec = -1; private var metaOk = false
@@ -98,7 +98,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         tvEl = f(R.id.tvElapsed); tvEnd = f(R.id.tvEndTime); bar = f(R.id.seekBar)
         btnBack = f(R.id.btnBackSkip); btnPlay = f(R.id.btnPlayPause); btnFwd = f(R.id.btnForwardSkip)
         btnUnlock = f(R.id.btnUnlock); badge = f(R.id.tvBadge); menuScrim = f(R.id.menuScrim); menuPanel = f(R.id.menuPanel)
-        mSkip = f(R.id.menuSkip); btnDec = f(R.id.btnDecoderQuick); mSpd = f(R.id.menuSpeed)
+        btnSkipQ = f(R.id.btnSkipQuick); btnDec = f(R.id.btnDecoderQuick); mSpd = f(R.id.menuSpeed)
         val btnSel: TextView = f(R.id.btnSelectVideo); val btnMenu: ImageButton = f(R.id.btnMenu); val btnColorQuick: ImageButton = f(R.id.btnColorQuick)
         val btnLock: ImageButton = f(R.id.btnLock); val btnRst: ImageButton = f(R.id.btnRestart)
         val btnNext: ImageButton = f(R.id.btnNext); val btnAsp: ImageButton = f(R.id.btnAspect)
@@ -110,13 +110,14 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         btnUnlock.background = PlayerUi.box(this, 0xD9111111.toInt(), 0x55FFFFFF, 1, 20f)
         menuPanel.background = PlayerUi.box(this, 0xF50B0B0B.toInt(), 0x2EFFFFFF, 1, 10f)
         btnDec.background = PlayerUi.box(this, 0x1AFFFFFF, 0x44FFFFFF, 1, 6f)
+        btnSkipQ.background = PlayerUi.box(this, 0x1AFFFFFF, 0x44FFFFFF, 1, 6f)
         PlayerUi.styleSeek(this, bar, 2f, 10f)
         btnBackTop.setImageDrawable(PlayerUi.backArrow(this)); btnColorQuick.setImageDrawable(PlayerUi.slidersIcon(this)); btnMenu.setImageDrawable(PlayerUi.menuDots(this)); btnLock.setImageDrawable(PlayerUi.lock(this))
         btnRst.setImageDrawable(PlayerUi.edge(this, false)); btnNext.setImageDrawable(PlayerUi.edge(this, true))
         btnAsp.setImageDrawable(PlayerUi.aspect(this)); updSkip(); updPlay(); updMenu()
 
-        btnSel.setOnClickListener { picker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "video/*"; putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true) }) }
-        btnBackTop.setOnClickListener { exitHome() }
+        btnSel.setOnClickListener { openPicker() }
+        btnBackTop.setOnClickListener { openPicker() }
         val slop = ViewConfiguration.get(this).scaledTouchSlop.toFloat()
         var gStartX = 0f; var gStartY = 0f; var gMode = 0 // 0=none, 1=bright, 2=vol, 3=speed
         var gStartBright = 0.5f; var gStartVol = 0; var gMaxVol = 15
@@ -137,7 +138,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
                         gMaxVol = max(1, audioMgr.getStreamMaxVolume(AudioManager.STREAM_MUSIC))
                         gStartVol = audioMgr.getStreamVolume(AudioManager.STREAM_MUSIC)
                         gStartBright = if (curBright >= 0f) curBright else try {
-                            (Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255f).coerceIn(0.02f, 1f)
+                            (Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255f).coerceIn(0.01f, 1f)
                         } catch (_: Exception) { 0.5f }
                         h.removeCallbacks(hold2x)
                         h.postDelayed(hold2x, 320L)
@@ -155,8 +156,8 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
                         gMode = -1
                     }
                     if (gMode == 1) {
-                        val delta = dy / max(180f, v.height * 0.7f)
-                        curBright = (gStartBright + delta).coerceIn(0.02f, 1f)
+                        val delta = dy / max(220f, v.height * 0.72f)
+                        curBright = (gStartBright + delta).coerceIn(0.01f, 1f)
                         window.attributes = window.attributes.apply { screenBrightness = curBright }
                         h.removeCallbacks(hideBadge)
                         badge.text = "Brillo ${(curBright * 100f).roundToInt()}%"
@@ -208,7 +209,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         menuScrim.setOnClickListener { closeMenu() }
         f<TextView>(R.id.menuMejora).setOnClickListener { openColor(ColorDrawer.Mode.ENHANCE) }
         f<TextView>(R.id.menuPresets).setOnClickListener { openColor(ColorDrawer.Mode.PRESETS) }
-        mSkip.setOnClickListener { mpv.skip = if (mpv.skip == 5) 10 else 5; mpv.save(); updSkip(); updMenu(); toast("Salto: ${mpv.skip}s"); closeMenu() }
+        btnSkipQ.setOnClickListener { mpv.skip = if (mpv.skip == 5) 10 else 5; mpv.save(); updSkip(); updMenu(); toast("Salto: ${mpv.skip}s"); resetHide() }
         mSpd.setOnClickListener { mpv.spIdx = (mpv.spIdx + 1) % mpv.speeds.size; mpv.set("speed", String.format(Locale.US, "%.2f", mpv.speeds[mpv.spIdx])); updMenu(); toast("Velocidad: ${PlayerUi.fmtSpeed(mpv.speeds[mpv.spIdx])}"); closeMenu() }
         btnLock.setOnClickListener { locked = true; closeMenu(); closeColor(); setCtrls(false); btnUnlock.visibility = View.VISIBLE; btnUnlock.alpha = 1f; toast("Pantalla bloqueada") }
         btnUnlock.setOnClickListener { locked = false; btnUnlock.visibility = View.GONE; setCtrls(true, true); toast("Pantalla desbloqueada") }
@@ -236,6 +237,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         (menuPanel.layoutParams as FrameLayout.LayoutParams).apply { topMargin = sT + PlayerUi.dp(this@MainActivity, 56f); marginEnd = sR + PlayerUi.dp(this@MainActivity, 12f); menuPanel.layoutParams = this }
         (btnUnlock.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = max(sB, PlayerUi.dp(this@MainActivity, 40f)) + PlayerUi.dp(this@MainActivity, 20f); btnUnlock.layoutParams = this }
     }
+    private fun openPicker() { picker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "video/*"; putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true) }) }
     private fun openPlayer(u: Uri) { inPl = true; locked = false; btnUnlock.visibility = View.GONE; home.visibility = View.GONE; ctrls.visibility = View.VISIBLE; PlayerUi.immersive(window, root); setCtrls(true, true); if (svOk) load(u) else pending = u }
     private fun load(u: Uri) {
         tvTitle.text = mpv.queryTitle(u); tvInfo.text = "Cargando..."; pos = 0.0; dur = 0.0; lastSec = -1; metaOk = false; bar.progress = 0; updTimes()
@@ -258,7 +260,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
     private fun toggleUnlock() { if (btnUnlock.visibility == View.VISIBLE) btnUnlock.animate().alpha(0f).setDuration(150).withEndAction { btnUnlock.visibility = View.GONE }.start() else { btnUnlock.visibility = View.VISIBLE; btnUnlock.alpha = 0f; btnUnlock.animate().alpha(1f).setDuration(150).start() } }
     private fun closeMenu() { menuScrim.visibility = View.GONE; resetHide() }
     private fun closeColor() { drawer.hide(); if (inPl && !locked) botBar.visibility = View.VISIBLE; resetHide() }
-    private fun updMenu() { mSkip.text = "Salto: ${mpv.skip}s"; btnDec.text = mpv.dec.label; mSpd.text = "Velocidad: ${PlayerUi.fmtSpeed(mpv.speeds[mpv.spIdx])}" }
+    private fun updMenu() { btnSkipQ.text = "${mpv.skip}s"; btnDec.text = mpv.dec.label; mSpd.text = "Velocidad: ${PlayerUi.fmtSpeed(mpv.speeds[mpv.spIdx])}" }
     private fun updSkip() { btnBack.setImageDrawable(PlayerUi.skip(this, mpv.skip, false)); btnFwd.setImageDrawable(PlayerUi.skip(this, mpv.skip, true)) }
     private fun updPlay() { btnPlay.setImageDrawable(PlayerUi.play(this, paused)) }
     private fun updTimes() {

@@ -2,14 +2,18 @@ package com.fullcolors.player
 
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 object MpvShaders {
     fun build(
-        extraCo: Float, extraSa: Float,
+        extraCo: Float, sa: Float, hu: Float,
         temp: Float, tint: Float, vib: Float, shd: Float, hi: Float, blk: Float,
         cas: Int, anime: Int, denoise: Int
     ): String? {
-        val hasExtra = extraCo > 0.01f || extraSa > 0.01f
+        val hasSa = abs(sa) > 0.01f
+        val hasHu = abs(hu) > 0.01f
+        val hasExtra = extraCo > 0.01f || hasSa || hasHu
         val hasExt = abs(temp) > 0.01f || abs(tint) > 0.01f || abs(vib) > 0.01f || abs(shd) > 0.01f || abs(hi) > 0.01f || abs(blk) > 0.01f
         val hasCas = cas > 0
         val hasAnime = anime > 0
@@ -75,13 +79,13 @@ object MpvShaders {
             sb.appendLine("    rgb = (rgb - vec3(${f(b)})) / max(0.20, ${f(1.0 - b)});")
         }
 
-        rgbClamp(sb)
+        sb.appendLine("    rgb = clamp(rgb, 0.0, 1.0);")
 
         if (abs(shd) > 0.01f || abs(hi) > 0.01f) {
             sb.appendLine("    float lm = dot(rgb, vec3(0.2126, 0.7152, 0.0722));")
             if (abs(shd) > 0.01f) sb.appendLine("    rgb += vec3(${f((shd.toDouble() / 100.0) * 0.50)} * (1.0 - lm) * (1.0 - lm));")
             if (abs(hi) > 0.01f) sb.appendLine("    rgb += vec3(${f((hi.toDouble() / 100.0) * 0.50)} * lm * lm);")
-            rgbClamp(sb)
+            sb.appendLine("    rgb = clamp(rgb, 0.0, 1.0);")
         }
 
         if (abs(temp) > 0.01f) {
@@ -93,10 +97,26 @@ object MpvShaders {
             sb.appendLine("    rgb.g -= ${f(ti)}; rgb.r += ${f(ti * 0.5)}; rgb.b += ${f(ti * 0.5)};")
         }
 
-        if (extraSa > 0.01f || abs(vib) > 0.01f) {
+        if (hasHu) {
+            val rad = Math.toRadians(hu.toDouble())
+            val cs = cos(rad)
+            val sn = sin(rad)
+            val k = 1.0 / 3.0
+            val m = 0.57735027 * sn
+            val a = cs + k * (1.0 - cs)
+            val b1 = k * (1.0 - cs) - m
+            val c1 = k * (1.0 - cs) + m
+            sb.appendLine("    rgb = vec3(")
+            sb.appendLine("        rgb.r * ${f(a)} + rgb.g * ${f(b1)} + rgb.b * ${f(c1)},")
+            sb.appendLine("        rgb.r * ${f(c1)} + rgb.g * ${f(a)} + rgb.b * ${f(b1)},")
+            sb.appendLine("        rgb.r * ${f(b1)} + rgb.g * ${f(c1)} + rgb.b * ${f(a)}")
+            sb.appendLine("    );")
+        }
+
+        if (hasSa || abs(vib) > 0.01f) {
             sb.appendLine("    float lSat = dot(rgb, vec3(0.2126, 0.7152, 0.0722));")
-            if (extraSa > 0.01f) {
-                val sMul = 1.0 + (extraSa.toDouble() / 100.0) * 1.5
+            if (hasSa) {
+                val sMul = if (sa <= 0f) (1.0 + sa.toDouble() / 100.0).coerceAtLeast(0.0) else 1.0 + (sa.toDouble() / 100.0) * 1.5
                 sb.appendLine("    rgb = mix(vec3(lSat), rgb, ${f(sMul)});")
             }
             if (abs(vib) > 0.01f) {
@@ -111,9 +131,5 @@ object MpvShaders {
         sb.appendLine("    return vec4(clamp(rgb, 0.0, 1.0), base.a);")
         sb.appendLine("}")
         return sb.toString()
-    }
-
-    private fun rgbClamp(sb: StringBuilder) {
-        sb.appendLine("    rgb = clamp(rgb, 0.0, 1.0);")
     }
 }
