@@ -42,7 +42,8 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
     var showRem = prefs.getBoolean("rem", false)
     var dec = Dec.entries.firstOrNull { it.mpv == prefs.getString("hwdec_v2", Dec.HW.mpv) } ?: Dec.HW
     var directMode = prefs.getBoolean("direct_mode", false)
-    var oldRescue = false
+    private var _oldRescue = false
+    val oldRescue: Boolean get() = _oldRescue
     var asp = Aspect.ORIGINAL
     val speeds = doubleArrayOf(0.5, 0.75, 1.0, 1.25, 1.5, 2.0)
     var spIdx = 2
@@ -212,7 +213,7 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
     }
 
     fun setOldRescue(on: Boolean) {
-        oldRescue = on
+        _oldRescue = on
         if (on) {
             set("deinterlace", "auto")
             co = 8f; blk = 6f; vib = 12f; cas = 20; dn = 1; scl = 1
@@ -242,7 +243,7 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
         br = 0f; co = 0f; sa = 0f; ga = 0f; hu = 0f
         tmp = 0f; tnt = 0f; vib = 0f; shd = 0f; hi = 0f; blk = 0f
         sh = 0; cas = 0; anm = 0; dn = 0
-        hdr = 0; scl = 0; hp = false; ultra = false; cmpOrig = false; oldRescue = false
+        hdr = 0; scl = 0; hp = false; ultra = false; cmpOrig = false; _oldRescue = false
         set("deinterlace", "no")
         applyColor(true)
     }
