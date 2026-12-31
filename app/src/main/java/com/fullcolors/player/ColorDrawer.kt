@@ -56,12 +56,15 @@ class ColorDrawer(
     }
 
     private fun setPanelAlpha(dragging: Boolean) {
-        panel.background = PlayerUi.box(
-            act,
-            if (dragging) 0x1F000000 else 0x72000000,
-            if (dragging) 0x18FFFFFF else 0x33FFFFFF,
-            1, 0f
-        )
+        val land = act.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val fill = when {
+            dragging && land -> 0x14000000
+            dragging -> 0x1A000000
+            land -> 0x52000000
+            else -> 0x5E000000
+        }
+        val stroke = if (dragging) 0x14FFFFFF else 0x26FFFFFF
+        panel.background = PlayerUi.panelGlass(act, fill, stroke, land)
     }
 
     private fun commitColor() {
@@ -114,12 +117,13 @@ class ColorDrawer(
         val land = act.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val lp = panel.layoutParams as FrameLayout.LayoutParams
         if (land) {
-            lp.width = PlayerUi.dp(act, 256f); lp.height = -1; lp.gravity = Gravity.END
+            lp.width = PlayerUi.dp(act, 240f); lp.height = -1; lp.gravity = Gravity.END
             panel.setPadding(0, sT, sR, 0)
         } else {
-            lp.width = -1; lp.height = PlayerUi.dp(act, 218f) + sB; lp.gravity = Gravity.BOTTOM
+            lp.width = -1; lp.height = PlayerUi.dp(act, 196f) + sB; lp.gravity = Gravity.BOTTOM
             panel.setPadding(0, 0, 0, sB)
         }
+        setPanelAlpha(false)
         panel.layoutParams = lp
     }
 
@@ -221,25 +225,65 @@ class ColorDrawer(
                     }
                 }
                 body.addView(saveBtn)
+                val cards = mutableListOf<Triple<String, String, () -> Unit>>()
+                val dels = mutableMapOf<Int, () -> Unit>()
                 mpv.loadCustomPresets().forEach { cp ->
-                    PlayerUi.presetRow(act, body, cp.name, "Ajuste guardado", {
-                        mpv.deleteCustomPreset(cp.id); onToast("Preset eliminado"); render()
-                    }) {
-                        mpv.applyCustomPreset(cp); syncCompareBtn(); onToast("Preset: ${cp.name}")
-                    }
+                    val idx = cards.size
+                    dels[idx] = { mpv.deleteCustomPreset(cp.id); onToast("Preset eliminado"); render() }
+                    cards.add(Triple(cp.name, "Guardado") { mpv.applyCustomPreset(cp); syncCompareBtn(); onToast("Preset: ${cp.name}") })
                 }
-                PlayerUi.presetRow(act, body, "Original", "Referencia y fluidez máxima", null) { mpv.resetAll(); syncCompareBtn(); onToast("Preset: Original") }
-                PlayerUi.presetRow(act, body, "Nítido Natural", "Detalle limpio sin halos", null) { mpv.applyFixedPreset(c = 4f, vb = 10f, cs = 38, sc = 1); syncCompareBtn(); onToast("Preset: Nítido Natural") }
-                PlayerUi.presetRow(act, body, "Rescate Viejo", "Para 480p y videos antiguos", null) { mpv.applyFixedPreset(c = 8f, vb = 12f, bk = 6f, sr = 5, cs = 20, dnL = 1); syncCompareBtn(); onToast("Preset: Rescate Viejo") }
-                PlayerUi.presetRow(act, body, "Anti-Compresión", "Limpia videos de TikTok/MP4", null) { mpv.applyFixedPreset(c = 6f, vb = 14f, cs = 35, hpOn = true); syncCompareBtn(); onToast("Preset: Anti-Compresión") }
-                PlayerUi.presetRow(act, body, "HDR Cine", "Rango fiel en 10-bit HDR", null) { mpv.applyFixedPreset(c = 6f, vb = 12f, sd = 6f, hl = -8f, hdrM = 3); syncCompareBtn(); onToast("Preset: HDR Cine") }
-                PlayerUi.presetRow(act, body, "HDR Brillante", "Levanta HDR muy oscuros", null) { mpv.applyFixedPreset(g = 5f, vb = 18f, cs = 20, hdrM = 2); syncCompareBtn(); onToast("Preset: HDR Brillante") }
-                PlayerUi.presetRow(act, body, "Cine Oscuro", "Negros profundos y cálido", null) { mpv.applyFixedPreset(b = -3f, c = 14f, g = 3f, tm = 14f, sd = -10f, bk = 14f); syncCompareBtn(); onToast("Preset: Cine Oscuro") }
-                PlayerUi.presetRow(act, body, "Detalle HD+", "Máxima claridad en HD/FullHD", null) { mpv.applyFixedPreset(c = 10f, s = 6f, vb = 20f, sr = 4, cs = 55, sc = 2); syncCompareBtn(); onToast("Preset: Detalle HD+") }
-                PlayerUi.presetRow(act, body, "Anime / Dibujos", "Líneas firmes y limpias", null) { mpv.applyFixedPreset(c = 10f, s = 10f, vb = 22f, cs = 25, an = 1); syncCompareBtn(); onToast("Preset: Anime / Dibujos") }
-                PlayerUi.presetRow(act, body, "Vívido / Exterior", "Más luz y color al aire libre", null) { mpv.applyFixedPreset(b = 8f, c = 14f, s = 10f, g = 10f, vb = 36f, cs = 25); syncCompareBtn(); onToast("Preset: Vívido / Exterior") }
-                PlayerUi.presetRow(act, body, "Piel Natural", "Rostros cálidos y naturales", null) { mpv.applyFixedPreset(c = 6f, tm = 8f, ti = 2f, vb = 18f, sd = 10f, hl = -6f, cs = 20); syncCompareBtn(); onToast("Preset: Piel Natural") }
-                PlayerUi.presetRow(act, body, "Nocturno", "Suave y cálido a oscuras", null) { mpv.applyFixedPreset(b = -8f, c = -6f, g = 10f, tm = 36f, hl = -18f); syncCompareBtn(); onToast("Preset: Nocturno") }
+                cards.add(Triple("Original", "Fluidez máxima") { mpv.resetAll(); syncCompareBtn(); onToast("Preset: Original") })
+                cards.add(Triple("Nítido Natural", "Limpio sin halos") { mpv.applyFixedPreset(c = 4f, vb = 10f, cs = 38, sc = 1); syncCompareBtn(); onToast("Preset: Nítido Natural") })
+                cards.add(Triple("Rescate Viejo", "480p y antiguos") { mpv.applyFixedPreset(c = 8f, vb = 12f, bk = 6f, sr = 5, cs = 20, dnL = 1); syncCompareBtn(); onToast("Preset: Rescate Viejo") })
+                cards.add(Triple("Anti-Compresión", "TikTok / MP4") { mpv.applyFixedPreset(c = 6f, vb = 14f, cs = 35, hpOn = true); syncCompareBtn(); onToast("Preset: Anti-Compresión") })
+                cards.add(Triple("HDR Cine", "10-bit HDR fiel") { mpv.applyFixedPreset(c = 6f, vb = 12f, sd = 6f, hl = -8f, hdrM = 3); syncCompareBtn(); onToast("Preset: HDR Cine") })
+                cards.add(Triple("HDR Brillante", "Levanta oscuros") { mpv.applyFixedPreset(g = 5f, vb = 18f, cs = 20, hdrM = 2); syncCompareBtn(); onToast("Preset: HDR Brillante") })
+                cards.add(Triple("Cine Oscuro", "Negros y cálido") { mpv.applyFixedPreset(b = -3f, c = 14f, g = 3f, tm = 14f, sd = -10f, bk = 14f); syncCompareBtn(); onToast("Preset: Cine Oscuro") })
+                cards.add(Triple("Detalle HD+", "Claridad FullHD") { mpv.applyFixedPreset(c = 10f, s = 6f, vb = 20f, sr = 4, cs = 55, sc = 2); syncCompareBtn(); onToast("Preset: Detalle HD+") })
+                cards.add(Triple("Anime / Dibujos", "Líneas firmes") { mpv.applyFixedPreset(c = 10f, s = 10f, vb = 22f, cs = 25, an = 1); syncCompareBtn(); onToast("Preset: Anime / Dibujos") })
+                cards.add(Triple("Vívido / Exterior", "Más luz y color") { mpv.applyFixedPreset(b = 8f, c = 14f, s = 10f, g = 10f, vb = 36f, cs = 25); syncCompareBtn(); onToast("Preset: Vívido / Exterior") })
+                cards.add(Triple("Piel Natural", "Rostros cálidos") { mpv.applyFixedPreset(c = 6f, tm = 8f, ti = 2f, vb = 18f, sd = 10f, hl = -6f, cs = 20); syncCompareBtn(); onToast("Preset: Piel Natural") })
+                cards.add(Triple("Nocturno", "Suave a oscuras") { mpv.applyFixedPreset(b = -8f, c = -6f, g = 10f, tm = 36f, hl = -18f); syncCompareBtn(); onToast("Preset: Nocturno") })
+
+                var i = 0
+                while (i < cards.size) {
+                    val row = LinearLayout(act).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = PlayerUi.dp(act, 5f) }
+                    }
+                    for (col in 0..1) {
+                        val idx = i + col
+                        if (idx < cards.size) {
+                            val (nm, ds, fn) = cards[idx]
+                            val delFn = dels[idx]
+                            val card = LinearLayout(act).apply {
+                                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                                setPadding(PlayerUi.dp(act, 8f), PlayerUi.dp(act, 6f), PlayerUi.dp(act, 4f), PlayerUi.dp(act, 6f))
+                                background = PlayerUi.box(act, 0x26FFFFFF, 0x22FFFFFF, 1, 6f)
+                                layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
+                                    if (col == 0) marginEnd = PlayerUi.dp(act, 3f) else marginStart = PlayerUi.dp(act, 3f)
+                                }
+                            }
+                            val info = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
+                            info.addView(TextView(act).apply { text = nm; maxLines = 1; setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f); setShadowLayer(3f, 0f, 1f, 0xCC000000.toInt()) })
+                            info.addView(TextView(act).apply { text = ds; maxLines = 1; setTextColor(0xFFC8C8C8.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f) })
+                            card.addView(info)
+                            if (delFn != null) {
+                                card.addView(TextView(act).apply {
+                                    text = "×"; gravity = Gravity.CENTER; setTextColor(0xFFCCCCCC.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                                    layoutParams = LinearLayout.LayoutParams(PlayerUi.dp(act, 22f), PlayerUi.dp(act, 22f))
+                                    setOnClickListener { delFn() }
+                                })
+                            }
+                            card.setOnClickListener { fn() }
+                            row.addView(card)
+                        } else {
+                            row.addView(View(act).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = PlayerUi.dp(act, 3f) } })
+                        }
+                    }
+                    body.addView(row)
+                    i += 2
+                }
             }
         }
     }

@@ -28,6 +28,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
     private lateinit var titleWrap: LinearLayout; private lateinit var btnBackTop: ImageButton
     private lateinit var audioMgr: AudioManager
     private lateinit var tvTitle: TextView; private lateinit var tvInfo: TextView
+    private lateinit var timelineRow: LinearLayout; private lateinit var buttonsRow: LinearLayout
     private lateinit var tvEl: TextView; private lateinit var tvEnd: TextView; private lateinit var bar: SeekBar
     private lateinit var btnBack: ImageButton; private lateinit var btnPlay: ImageButton; private lateinit var btnFwd: ImageButton
     private lateinit var btnUnlock: TextView; private lateinit var badge: TextView
@@ -102,8 +103,10 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
     private fun initViews() {
         root = f(R.id.rootLayout); sv = f(R.id.surfaceView); home = f(R.id.homeOverlay); ctrls = f(R.id.controlsOverlay)
         topBar = f(R.id.topBar); botBar = f(R.id.bottomBar); titleWrap = f(R.id.titleWrap); btnBackTop = f(R.id.btnBackTop)
+        topBar.background = PlayerUi.barFadeTop()
         tvTitle = f(R.id.tvTitle); tvInfo = f(R.id.tvInfo)
         audioMgr = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        timelineRow = f(R.id.timelineRow); buttonsRow = f(R.id.buttonsRow)
         tvEl = f(R.id.tvElapsed); tvEnd = f(R.id.tvEndTime); bar = f(R.id.seekBar)
         btnBack = f(R.id.btnBackSkip); btnPlay = f(R.id.btnPlayPause); btnFwd = f(R.id.btnForwardSkip)
         btnUnlock = f(R.id.btnUnlock); badge = f(R.id.tvBadge); menuScrim = f(R.id.menuScrim); menuPanel = f(R.id.menuPanel)
@@ -130,8 +133,19 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         val slop = ViewConfiguration.get(this).scaledTouchSlop.toFloat()
         var gStartX = 0f; var gStartY = 0f; var gMode = 0 // 0=none, 1=bright, 2=vol, 3=speed
         var gStartBright = 0.5f; var gStartVol = 0; var gMaxVol = 15
+        var lastTapMs = 0L; var lastTapLeft = false
+        val singleTapRun = Runnable {
+            if (!inPl) return@Runnable
+            when {
+                locked -> toggleUnlock()
+                menuScrim.visibility == View.VISIBLE -> closeMenu()
+                drawer.isOpen() -> closeColor()
+                else -> setCtrls(!cVis, !cVis)
+            }
+        }
         val hold2x = Runnable {
             if (inPl && !locked && menuScrim.visibility != View.VISIBLE && !drawer.isOpen() && gMode == 0) {
+                h.removeCallbacks(singleTapRun); lastTapMs = 0L
                 gMode = 3; holdSpeedOn = true
                 mpv.set("speed", "2.00")
                 h.removeCallbacks(hideBadge)
@@ -158,10 +172,10 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
                     if (locked || menuScrim.visibility == View.VISIBLE || drawer.isOpen() || gMode == 3) return@setOnTouchListener true
                     val dx = ev.x - gStartX; val dy = gStartY - ev.y
                     if (gMode == 0 && abs(dy) > slop && abs(dy) > abs(dx)) {
-                        h.removeCallbacks(hold2x)
+                        h.removeCallbacks(hold2x); h.removeCallbacks(singleTapRun); lastTapMs = 0L
                         gMode = if (gStartX < v.width / 2f) 1 else 2
                     } else if (gMode == 0 && abs(dx) > slop) {
-                        h.removeCallbacks(hold2x)
+                        h.removeCallbacks(hold2x); h.removeCallbacks(singleTapRun); lastTapMs = 0L
                         gMode = -1
                     }
                     if (gMode == 1) {
@@ -189,11 +203,28 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
                         3 -> { endHoldSpeed() }
                         1, 2 -> { h.postDelayed(hideBadge, 700L) }
                         0 -> {
-                            when {
-                                locked -> toggleUnlock()
-                                menuScrim.visibility == View.VISIBLE -> closeMenu()
-                                drawer.isOpen() -> closeColor()
-                                else -> setCtrls(!cVis, !cVis)
+                            if (locked || menuScrim.visibility == View.VISIBLE || drawer.isOpen()) {
+                                lastTapMs = 0L; h.removeCallbacks(singleTapRun)
+                                singleTapRun.run()
+                            } else {
+                                val now = android.os.SystemClock.uptimeMillis()
+                                val isLeft = gStartX < v.width / 2f
+                                if (now - lastTapMs < 260L && isLeft == lastTapLeft) {
+                                    h.removeCallbacks(singleTapRun)
+                                    lastTapMs = 0L
+                                    h.removeCallbacks(loopRun)
+                                    if (isLeft) {
+                                        mpv.cmd("seek", "-${mpv.skip}", "relative")
+                                        toast("-${mpv.skip}s «")
+                                    } else {
+                                        mpv.cmd("seek", "${mpv.skip}", "relative")
+                                        toast("+${mpv.skip}s »")
+                                    }
+                                } else {
+                                    lastTapMs = now; lastTapLeft = isLeft
+                                    h.removeCallbacks(singleTapRun)
+                                    h.postDelayed(singleTapRun, 250L)
+                                }
                             }
                         }
                     }
@@ -262,7 +293,15 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
             height = PlayerUi.dp(this@MainActivity, if (land) 40f else 36f)
             marginStart = PlayerUi.dp(this@MainActivity, if (land) 4f else 2f)
         }
-        titleWrap.setPadding(PlayerUi.dp(this, if (land) 4f else 2f), PlayerUi.dp(this, 4f), PlayerUi.dp(this, 4f), PlayerUi.dp(this, 6f))
+        titleWrap.setPadding(PlayerUi.dp(this, if (land) 4f else 2f), PlayerUi.dp(this, if (land) 2f else 0f), PlayerUi.dp(this, 4f), PlayerUi.dp(this, if (land) 3f else 4f))
+        topBar.background = PlayerUi.barFadeTop()
+        // Keep portrait bottomBar solid to test translucency on topBar first; landscape uses sleek fade on both!
+        if (land) botBar.background = PlayerUi.barFadeBot() else botBar.setBackgroundColor(0xE6000000.toInt())
+        timelineRow.setPadding(PlayerUi.dp(this, 12f), PlayerUi.dp(this, if (land) 2f else 4f), PlayerUi.dp(this, 12f), 0)
+        buttonsRow.layoutParams = (buttonsRow.layoutParams as LinearLayout.LayoutParams).apply {
+            height = PlayerUi.dp(this@MainActivity, if (land) 42f else 46f)
+        }
+        buttonsRow.setPadding(PlayerUi.dp(this, 10f), 0, PlayerUi.dp(this, 10f), 0)
         topBar.setPadding(sL, sT, sR, 0)
         // 2-position bottom bar: flush near bottom edge when 3 Android buttons are hidden, lifted above them when visible
         botAnim?.cancel()

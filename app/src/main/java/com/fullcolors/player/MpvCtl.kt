@@ -123,12 +123,12 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
             clearShader()
             return
         }
-        // Native GPU uniforms for brightness/contrast/gamma; saturation & hue run in //!HOOK OUTPUT so they work on zero-copy mediacodec HW!
+        // Native GPU uniforms give 0ms instant response across SW/HW+/HW; shader adds overflow (>100) + extra grading!
         setNum("brightness", br.coerceIn(-100f, 100f))
         setNum("contrast", co.coerceIn(-100f, 100f))
-        setNum("saturation", 0f)
+        setNum("saturation", sa.coerceIn(-100f, 100f))
         setNum("gamma", ga.coerceIn(-100f, 100f))
-        setNum("hue", 0f)
+        setNum("hue", (hu / 1.8f).coerceIn(-100f, 100f))
 
         shHandler.removeCallbacks(shRun)
         if (immediate) pushShaderNow() else shHandler.postDelayed(shRun, 95L)
@@ -178,6 +178,7 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
 
     private fun clearShader() {
         if (shLoaded || lastShaderSrc != null) {
+            cmd("change-list", "glsl-shaders", "clr", "")
             set("glsl-shaders", "")
             shLoaded = false
             lastShaderSrc = null
@@ -187,14 +188,16 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
     private fun pushShaderNow() {
         if (!ready || cmpOrig || ultra) { clearShader(); return }
         val extraCo = (co - 100f).coerceAtLeast(0f)
-        val src = MpvShaders.build(extraCo, sa, hu, tmp, tnt, vib, shd, hi, blk, cas, anm, dn)
+        val extraSa = (sa - 100f).coerceAtLeast(0f)
+        val src = MpvShaders.build(extraCo, extraSa, 0f, tmp, tnt, vib, shd, hi, blk, cas, anm, dn)
         if (src == null) { clearShader(); return }
         if (src == lastShaderSrc && shLoaded) return
         try {
             shFlip = !shFlip
             val f = File(ctx.cacheDir, if (shFlip) "fc_out_a.glsl" else "fc_out_b.glsl")
             f.writeText(src)
-            set("glsl-shaders", f.absolutePath)
+            f.setReadable(true, false)
+            cmd("change-list", "glsl-shaders", "set", f.absolutePath)
             shLoaded = true
             lastShaderSrc = src
         } catch (_: Exception) {}

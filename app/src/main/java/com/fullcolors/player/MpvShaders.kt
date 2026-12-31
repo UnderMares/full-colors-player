@@ -26,7 +26,7 @@ object MpvShaders {
         sb.appendLine("//!BIND HOOKED")
         sb.appendLine("//!DESC fc_out")
         sb.appendLine("vec4 hook() {")
-        sb.appendLine("    vec4 base = HOOKED_texOff(vec2(0.0, 0.0));")
+        sb.appendLine("    vec4 base = HOOKED_tex(HOOKED_pos);")
         sb.appendLine("    vec3 rgb = clamp(base.rgb, 0.0, 1.0);")
 
         if (hasDenoise) {

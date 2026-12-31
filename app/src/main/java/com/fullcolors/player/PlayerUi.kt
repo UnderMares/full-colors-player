@@ -27,6 +27,23 @@ object PlayerUi {
         if (sw > 0) setStroke(dp(c, sw.toFloat()), stroke)
     }
 
+    fun barFadeTop() = GradientDrawable(
+        GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(0x94000000.toInt(), 0x4A000000, 0x00000000)
+    )
+
+    fun barFadeBot() = GradientDrawable(
+        GradientDrawable.Orientation.BOTTOM_TOP,
+        intArrayOf(0xA0000000.toInt(), 0x50000000, 0x00000000)
+    )
+
+    fun panelGlass(c: Context, fill: Int, stroke: Int, land: Boolean) = GradientDrawable().apply {
+        setColor(fill)
+        val r = dp(c, 10f).toFloat()
+        cornerRadii = if (land) floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r) else floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+        setStroke(dp(c, 1f), stroke)
+    }
+
     fun immersive(w: Window, root: View) {
         WindowCompat.setDecorFitsSystemWindows(w, false)
         WindowInsetsControllerCompat(w, root).apply {
@@ -42,9 +59,9 @@ object PlayerUi {
 
     fun fallbackInsets(c: Context): IntArray {
         val land = c.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val st = if (land) 0 else dim(c, "status_bar_height", 24f)
-        val nav = dp(c, 6f)
-        return if (land) intArrayOf(st, dp(c, 4f), 0, 0) else intArrayOf(st, nav, 0, 0)
+        val rawSt = if (land) 0 else dim(c, "status_bar_height", 24f)
+        val st = if (land) 0 else max(0, rawSt - dp(c, 10f))
+        return if (land) intArrayOf(0, 0, 0, 0) else intArrayOf(st, 0, 0, 0)
     }
 
     fun watchInsets(act: Activity, root: View, onUpd: (Int, Int, Int, Int, Boolean) -> Unit) {
@@ -62,21 +79,19 @@ object PlayerUi {
             val navLive = ins?.getInsets(WindowInsetsCompat.Type.navigationBars())
             val apiVisible = ins?.isVisible(WindowInsetsCompat.Type.navigationBars()) ?: false
             val navOn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) apiVisible else (apiVisible || navVisFlag)
-            // Snap topBar right beneath the real display cutout (notch) instead of adding extra blank space
-            val st = if (land) {
-                if (cutTop > 0) cutTop else 0
-            } else {
-                when {
-                    cutTop > 0 -> cutTop
-                    (sysIgn?.top ?: 0) > 0 -> sysIgn!!.top
-                    else -> dim(act, "status_bar_height", 24f)
-                }
+            // Portrait: nudge ~2-3mm tighter onto the Moto G7 Power notch bottom edge;
+            // Landscape: start flush at y=0 and bottom=0 (no top/bottom notch).
+            val rawSt = when {
+                cutTop > 0 -> cutTop
+                (sysIgn?.top ?: 0) > 0 -> sysIgn!!.top
+                else -> dim(act, "status_bar_height", 24f)
             }
+            val st = if (land) 0 else max(0, rawSt - dp(act, 10f))
             if (land) {
-                val liveR = max(navLive?.right ?: 0, if (navOn) navFb else 0)
-                onUpd(st, dp(act, 4f), max(cutLeft, 0), max(cutRight, liveR), navOn)
+                val liveR = if (navOn) max(navLive?.right ?: 0, navFb) else 0
+                onUpd(0, 0, max(cutLeft, 0), max(cutRight, liveR), navOn)
             } else {
-                val liveB = if (navOn) max(navLive?.bottom ?: 0, max(sysIgn?.bottom ?: 0, navFb)) else dp(act, 6f)
+                val liveB = if (navOn) max(navLive?.bottom ?: 0, max(sysIgn?.bottom ?: 0, navFb)) else 0
                 onUpd(st, liveB, max(cutLeft, 0), max(cutRight, 0), navOn)
             }
         }
