@@ -96,7 +96,7 @@ class ColorDrawer(
                 style(t4, "Luz", sub == 3)
             }
             Mode.ENHANCE -> {
-                titleTv.text = "Mejora"
+                titleTv.text = "Mejoras"
                 tabsRow.visibility = View.VISIBLE
                 style(t1, "Nitidez", sub == 0)
                 style(t2, "Filtros", sub == 1)

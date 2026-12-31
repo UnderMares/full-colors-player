@@ -82,13 +82,17 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
                 "fbo-format" to "rgba8", "cache" to "yes",
                 "video-sync" to "audio", "framedrop" to "decoder+vo",
                 "hr-seek" to "no", "hr-seek-framedrop" to "yes",
+                "scale-antiring" to "0", "cscale-antiring" to "0", "dscale-antiring" to "0",
+                "swapchain-depth" to "3", "gpu-shader-cache" to "yes", "opengl-early-flush" to "no",
                 "vd-lavc-fast" to "yes", "vd-lavc-dr" to "yes", "vd-lavc-threads" to "6",
-                "demuxer-max-bytes" to "48MiB", "demuxer-max-back-bytes" to "16MiB",
-                "demuxer-readahead-secs" to "4",
+                "vd-lavc-skiploopfilter" to "nonref", "audio-buffer" to "0.3",
+                "demuxer-max-bytes" to "64MiB", "demuxer-max-back-bytes" to "16MiB",
+                "demuxer-readahead-secs" to "5",
                 "keep-open" to "yes", "sub-auto" to "fuzzy"
             ).forEach { MPVLib.setOptionString(it.key, it.value) }
             MPVLib.init(); MPVLib.addObserver(obs)
-            MPVLib.observeProperty("time-pos", 5); MPVLib.observeProperty("duration", 5); MPVLib.observeProperty("pause", 3)
+            MPVLib.observeProperty("time-pos", 5); MPVLib.observeProperty("duration", 5)
+            MPVLib.observeProperty("pause", 3); MPVLib.observeProperty("eof-reached", 3)
             ready = true; applyColor(true); applyAsp()
         } catch (_: Exception) { ready = false }
     }
@@ -147,7 +151,7 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
                 1 -> { set("tone-mapping", "clip"); set("hdr-compute-peak", "no") }
                 2 -> { set("tone-mapping", "hable"); set("hdr-compute-peak", "yes"); set("target-peak", "320") }
                 3 -> { set("tone-mapping", "bt.2390"); set("hdr-compute-peak", "yes"); set("target-peak", "203") }
-                else -> { set("tone-mapping", "auto"); set("hdr-compute-peak", "auto") }
+                else -> { set("tone-mapping", "auto"); set("hdr-compute-peak", "no") }
             }
         }
 

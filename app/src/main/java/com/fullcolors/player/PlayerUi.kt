@@ -42,20 +42,58 @@ object PlayerUi {
 
     fun fallbackInsets(c: Context): IntArray {
         val land = c.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val st = dim(c, "status_bar_height", 24f); val nav = dim(c, "navigation_bar_height", 48f)
-        return if (land) intArrayOf(st, 0, 0, nav) else intArrayOf(st, nav, 0, 0)
+        val st = if (land) 0 else dim(c, "status_bar_height", 24f)
+        val nav = dp(c, 6f)
+        return if (land) intArrayOf(st, dp(c, 4f), 0, 0) else intArrayOf(st, nav, 0, 0)
     }
 
-    fun watchInsets(act: Activity, root: View, onUpd: (Int, Int, Int, Int) -> Unit) {
-        val fb = fallbackInsets(act); onUpd(fb[0], fb[1], fb[2], fb[3])
-        ViewCompat.setOnApplyWindowInsetsListener(root) { _, ins ->
-            val sys = ins.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+    fun watchInsets(act: Activity, root: View, onUpd: (Int, Int, Int, Int, Boolean) -> Unit) {
+        var lastIns: WindowInsetsCompat? = null
+        var navVisFlag = false
+        fun emit() {
+            val ins = lastIns
             val land = act.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-            val st = max(sys.top, dim(act, "status_bar_height", 24f)); val nav = dim(act, "navigation_bar_height", 48f)
-            if (land) onUpd(st, max(sys.bottom, 0), max(sys.left, 0), max(sys.right, nav))
-            else onUpd(st, max(sys.bottom, nav), 0, 0)
+            val navFb = dim(act, "navigation_bar_height", 48f)
+            val cut = ins?.displayCutout
+            val cutTop = cut?.safeInsetTop ?: 0
+            val cutLeft = cut?.safeInsetLeft ?: 0
+            val cutRight = cut?.safeInsetRight ?: 0
+            val sysIgn = ins?.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars())
+            val navLive = ins?.getInsets(WindowInsetsCompat.Type.navigationBars())
+            val apiVisible = ins?.isVisible(WindowInsetsCompat.Type.navigationBars()) ?: false
+            val navOn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) apiVisible else (apiVisible || navVisFlag)
+            // Snap topBar right beneath the real display cutout (notch) instead of adding extra blank space
+            val st = if (land) {
+                if (cutTop > 0) cutTop else 0
+            } else {
+                when {
+                    cutTop > 0 -> cutTop
+                    (sysIgn?.top ?: 0) > 0 -> sysIgn!!.top
+                    else -> dim(act, "status_bar_height", 24f)
+                }
+            }
+            if (land) {
+                val liveR = max(navLive?.right ?: 0, if (navOn) navFb else 0)
+                onUpd(st, dp(act, 4f), max(cutLeft, 0), max(cutRight, liveR), navOn)
+            } else {
+                val liveB = if (navOn) max(navLive?.bottom ?: 0, max(sysIgn?.bottom ?: 0, navFb)) else dp(act, 6f)
+                onUpd(st, liveB, max(cutLeft, 0), max(cutRight, 0), navOn)
+            }
+        }
+        val fb = fallbackInsets(act); onUpd(fb[0], fb[1], fb[2], fb[3], false)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, ins ->
+            lastIns = ins
+            emit()
             ins
         }
+        @Suppress("DEPRECATION")
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            act.window.decorView.setOnSystemUiVisibilityChangeListener { vis ->
+                navVisFlag = (vis and View.SYSTEM_UI_FLAG_HIDE_NAVIGATION) == 0
+                emit()
+            }
+        }
+        ViewCompat.requestApplyInsets(root)
     }
 
     fun styleSeek(c: Context, bar: SeekBar, trDp: Float, thDp: Float) {
