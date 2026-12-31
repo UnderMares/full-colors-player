@@ -215,13 +215,15 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
     }
 
     fun applyFixedPreset(
-        b: Float, c: Float, s: Float, g: Float, u: Float,
-        tm: Float = 0f, vb: Float = 0f, sd: Float = 0f, hl: Float = 0f, bk: Float = 0f,
-        sr: Int = 0, cs: Int = 0, an: Int = 0, db: Int = 0
+        b: Float = 0f, c: Float = 0f, s: Float = 0f, g: Float = 0f, u: Float = 0f,
+        tm: Float = 0f, ti: Float = 0f, vb: Float = 0f, sd: Float = 0f, hl: Float = 0f, bk: Float = 0f,
+        sr: Int = 0, cs: Int = 0, an: Int = 0, db: Int = 0, dnL: Int = 0,
+        hdrM: Int = 0, sc: Int = 0, hpOn: Boolean = false
     ) {
         br = b; co = c; sa = s; ga = g; hu = u
-        tmp = tm; tnt = 0f; vib = vb; shd = sd; hi = hl; blk = bk
-        sh = sr; cas = cs; anm = an; dbLvl = db; dn = 0
+        tmp = tm; tnt = ti; vib = vb; shd = sd; hi = hl; blk = bk
+        sh = sr; cas = cs; anm = an; dbLvl = db; dn = dnL
+        hdr = hdrM; scl = sc; hp = hpOn
         ultra = false; cmpOrig = false
         applyColor(true); save()
     }

@@ -229,12 +229,18 @@ class ColorDrawer(
                         mpv.applyCustomPreset(cp); syncCompareBtn(); onToast("Preset: ${cp.name}")
                     }
                 }
-                PlayerUi.presetRow(act, body, "Original", "Sin ajustes", null) { mpv.resetAll(); syncCompareBtn(); onToast("Preset: Original") }
-                PlayerUi.presetRow(act, body, "Nítido HD", "Más detalle y CAS limpio", null) { mpv.applyFixedPreset(0f, 10f, 8f, 0f, 0f, vb = 18f, sr = 5, cs = 45, db = 1); syncCompareBtn(); onToast("Preset: Nítido HD") }
-                PlayerUi.presetRow(act, body, "Vívido", "Color intenso sin quemar pieles", null) { mpv.applyFixedPreset(0f, 14f, 12f, 4f, 0f, vb = 42f, cs = 30); syncCompareBtn(); onToast("Preset: Vívido") }
-                PlayerUi.presetRow(act, body, "Cine", "Tono cálido y negros profundos", null) { mpv.applyFixedPreset(-4f, 16f, 4f, 4f, 0f, tm = 18f, sd = -12f, bk = 16f, db = 1); syncCompareBtn(); onToast("Preset: Cine") }
-                PlayerUi.presetRow(act, body, "Anime", "Líneas marcadas y menos bandas", null) { mpv.applyFixedPreset(0f, 10f, 12f, 0f, 0f, vb = 24f, cs = 25, an = 1, db = 2); syncCompareBtn(); onToast("Preset: Anime") }
-                PlayerUi.presetRow(act, body, "Nocturno", "Brillo suave y tono cálido", null) { mpv.applyFixedPreset(-8f, -6f, 0f, 10f, 0f, tm = 40f, hl = -18f, db = 1); syncCompareBtn(); onToast("Preset: Nocturno") }
+                PlayerUi.presetRow(act, body, "Original", "Referencia y fluidez máxima", null) { mpv.resetAll(); syncCompareBtn(); onToast("Preset: Original") }
+                PlayerUi.presetRow(act, body, "Nítido Natural", "Detalle limpio sin halos", null) { mpv.applyFixedPreset(c = 4f, vb = 10f, cs = 38, db = 1, sc = 1); syncCompareBtn(); onToast("Preset: Nítido Natural") }
+                PlayerUi.presetRow(act, body, "Rescate Viejo", "Para 480p y videos antiguos", null) { mpv.applyFixedPreset(c = 8f, vb = 12f, bk = 6f, sr = 5, cs = 20, dnL = 1, db = 1); syncCompareBtn(); onToast("Preset: Rescate Viejo") }
+                PlayerUi.presetRow(act, body, "Anti-Compresión", "Limpia bandas de TikTok/MP4", null) { mpv.applyFixedPreset(c = 6f, vb = 14f, cs = 35, db = 2, hpOn = true); syncCompareBtn(); onToast("Preset: Anti-Compresión") }
+                PlayerUi.presetRow(act, body, "HDR Cine", "Rango fiel en 10-bit HDR", null) { mpv.applyFixedPreset(c = 6f, vb = 12f, sd = 6f, hl = -8f, db = 1, hdrM = 3); syncCompareBtn(); onToast("Preset: HDR Cine") }
+                PlayerUi.presetRow(act, body, "HDR Brillante", "Levanta HDR muy oscuros", null) { mpv.applyFixedPreset(g = 5f, vb = 18f, cs = 20, db = 1, hdrM = 2); syncCompareBtn(); onToast("Preset: HDR Brillante") }
+                PlayerUi.presetRow(act, body, "Cine Oscuro", "Negros profundos y cálido", null) { mpv.applyFixedPreset(b = -3f, c = 14f, g = 3f, tm = 14f, sd = -10f, bk = 14f, db = 1); syncCompareBtn(); onToast("Preset: Cine Oscuro") }
+                PlayerUi.presetRow(act, body, "Detalle HD+", "Máxima claridad en HD/FullHD", null) { mpv.applyFixedPreset(c = 10f, s = 6f, vb = 20f, sr = 4, cs = 55, db = 1, sc = 2); syncCompareBtn(); onToast("Preset: Detalle HD+") }
+                PlayerUi.presetRow(act, body, "Anime / Dibujos", "Líneas firmes y sin bandas", null) { mpv.applyFixedPreset(c = 10f, s = 10f, vb = 22f, cs = 25, an = 1, db = 2); syncCompareBtn(); onToast("Preset: Anime / Dibujos") }
+                PlayerUi.presetRow(act, body, "Vívido / Exterior", "Más luz y color al aire libre", null) { mpv.applyFixedPreset(b = 8f, c = 14f, s = 10f, g = 10f, vb = 36f, cs = 25); syncCompareBtn(); onToast("Preset: Vívido / Exterior") }
+                PlayerUi.presetRow(act, body, "Piel Natural", "Rostros cálidos y naturales", null) { mpv.applyFixedPreset(c = 6f, tm = 8f, ti = 2f, vb = 18f, sd = 10f, hl = -6f, cs = 20); syncCompareBtn(); onToast("Preset: Piel Natural") }
+                PlayerUi.presetRow(act, body, "Nocturno", "Suave y cálido a oscuras", null) { mpv.applyFixedPreset(b = -8f, c = -6f, g = 10f, tm = 36f, hl = -18f, db = 1); syncCompareBtn(); onToast("Preset: Nocturno") }
             }
         }
     }

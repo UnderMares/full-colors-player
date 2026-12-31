@@ -6,6 +6,8 @@ import android.content.res.Configuration
 import android.graphics.*
 import android.graphics.drawable.*
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.TypedValue
 import android.view.*
 import android.widget.*
@@ -91,6 +93,14 @@ object PlayerUi {
         @Deprecated("Deprecated") override fun getOpacity() = PixelFormat.TRANSLUCENT
     }
 
+    fun backArrow(c: Context) = icon(c, 22f) { cv, x, y, s, _ ->
+        s.strokeWidth = dp(c, 1.9f).toFloat()
+        val r = dp(c, 6.2f).toFloat()
+        val k = dp(c, 5.4f).toFloat()
+        cv.drawLine(x - r, y, x + r, y, s)
+        cv.drawLine(x - r, y, x - r + k, y - k, s)
+        cv.drawLine(x - r, y, x - r + k, y + k, s)
+    }
     fun menuDots(c: Context) = icon(c, 22f) { cv, x, y, _, f ->
         val g = dp(c, 6f).toFloat(); val r = dp(c, 1.8f).toFloat()
         cv.drawCircle(x, y - g, r, f); cv.drawCircle(x, y, r, f); cv.drawCircle(x, y + g, r, f)
@@ -315,7 +325,40 @@ object PlayerUi {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             background = box(c, 0x66000000, 0x4DFFFFFF, 1, 6f)
             layoutParams = LinearLayout.LayoutParams(dp(c, 26f), dp(c, 24f))
-            setOnClickListener { applyVal(cur + delta) }
+            val rH = Handler(Looper.getMainLooper())
+            var ticks = 0
+            val rep = object : Runnable {
+                override fun run() {
+                    ticks++
+                    val mult = if (ticks > 12) 5f else 1f
+                    applyVal(cur + delta * mult)
+                    rH.postDelayed(this, 55L)
+                }
+            }
+            setOnTouchListener { v, ev ->
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                        ticks = 0
+                        onDrag(true)
+                        cur = ((cur + delta) * 10f).roundToInt() / 10f
+                        cur = cur.coerceIn(mn, mx)
+                        valTv.text = fmt(cur)
+                        sb?.progress = ((cur - mn) * 10f).roundToInt().coerceIn(0, steps)
+                        onCh(cur)
+                        rH.removeCallbacks(rep)
+                        rH.postDelayed(rep, 300L)
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        rH.removeCallbacks(rep)
+                        onDrag(false)
+                        onCommit()
+                        true
+                    }
+                    else -> false
+                }
+            }
         }
         valTv.setOnClickListener { applyVal(0f) }
         val barRow = LinearLayout(c).apply {

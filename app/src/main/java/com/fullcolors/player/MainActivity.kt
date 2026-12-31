@@ -1,6 +1,9 @@
 package com.fullcolors.player
 
+import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
+import android.provider.Settings
 import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
@@ -21,6 +24,8 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
     private lateinit var root: FrameLayout; private lateinit var sv: SurfaceView
     private lateinit var home: FrameLayout; private lateinit var ctrls: FrameLayout
     private lateinit var topBar: LinearLayout; private lateinit var botBar: LinearLayout
+    private lateinit var titleWrap: LinearLayout; private lateinit var btnBackTop: ImageButton
+    private lateinit var audioMgr: AudioManager
     private lateinit var tvTitle: TextView; private lateinit var tvInfo: TextView
     private lateinit var tvEl: TextView; private lateinit var tvEnd: TextView; private lateinit var bar: SeekBar
     private lateinit var btnBack: ImageButton; private lateinit var btnPlay: ImageButton; private lateinit var btnFwd: ImageButton
@@ -32,6 +37,8 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
     private var paused = false; private var seeking = false; private var dur = 0.0; private var pos = 0.0; private var lastSec = -1; private var metaOk = false
     private val list = mutableListOf<Uri>(); private var idx = -1; private var pending: Uri? = null
     private var sT = 0; private var sB = 0; private var sL = 0; private var sR = 0
+    private var holdSpeedOn = false; private var curBright = -1f
+    private var sysVolStart = -1; private var volChanged = false
 
     private val autoHide = Runnable { if (inPl && !locked && menuScrim.visibility != View.VISIBLE && !drawer.isOpen()) setCtrls(false) }
     private val hideBadge = Runnable { badge.animate().alpha(0f).setDuration(150).withEndAction { badge.visibility = View.GONE }.start() }
@@ -64,6 +71,15 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
             }
         })
     }
+    override fun onStart() {
+        super.onStart()
+        if (::audioMgr.isInitialized) {
+            sysVolStart = audioMgr.getStreamVolume(AudioManager.STREAM_MUSIC)
+            volChanged = false
+        }
+    }
+    override fun onPause() { endHoldSpeed(); super.onPause() }
+    override fun onStop() { restoreSystemLevels(); super.onStop() }
     override fun onResume() { super.onResume(); PlayerUi.immersive(window, root) }
     override fun onWindowFocusChanged(f: Boolean) { super.onWindowFocusChanged(f); if (f) PlayerUi.immersive(window, root) }
     override fun onConfigurationChanged(c: Configuration) {
@@ -71,12 +87,14 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         val fb = PlayerUi.fallbackInsets(this); sT = max(sT, fb[0]); sB = fb[1]; sL = fb[2]; sR = fb[3]; padBars()
         drawer.layout(sT, sB, sR); h.postDelayed({ PlayerUi.immersive(window, root) }, 120)
     }
-    override fun onDestroy() { h.removeCallbacksAndMessages(null); mpv.destroy(this); super.onDestroy() }
+    override fun onDestroy() { restoreSystemLevels(); h.removeCallbacksAndMessages(null); mpv.destroy(this); super.onDestroy() }
 
     private fun <T : View> f(id: Int): T = findViewById(id)
     private fun initViews() {
         root = f(R.id.rootLayout); sv = f(R.id.surfaceView); home = f(R.id.homeOverlay); ctrls = f(R.id.controlsOverlay)
-        topBar = f(R.id.topBar); botBar = f(R.id.bottomBar); tvTitle = f(R.id.tvTitle); tvInfo = f(R.id.tvInfo)
+        topBar = f(R.id.topBar); botBar = f(R.id.bottomBar); titleWrap = f(R.id.titleWrap); btnBackTop = f(R.id.btnBackTop)
+        tvTitle = f(R.id.tvTitle); tvInfo = f(R.id.tvInfo)
+        audioMgr = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         tvEl = f(R.id.tvElapsed); tvEnd = f(R.id.tvEndTime); bar = f(R.id.seekBar)
         btnBack = f(R.id.btnBackSkip); btnPlay = f(R.id.btnPlayPause); btnFwd = f(R.id.btnForwardSkip)
         btnUnlock = f(R.id.btnUnlock); badge = f(R.id.tvBadge); menuScrim = f(R.id.menuScrim); menuPanel = f(R.id.menuPanel)
@@ -93,14 +111,87 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         menuPanel.background = PlayerUi.box(this, 0xF50B0B0B.toInt(), 0x2EFFFFFF, 1, 10f)
         btnDec.background = PlayerUi.box(this, 0x1AFFFFFF, 0x44FFFFFF, 1, 6f)
         PlayerUi.styleSeek(this, bar, 2f, 10f)
-        btnColorQuick.setImageDrawable(PlayerUi.slidersIcon(this)); btnMenu.setImageDrawable(PlayerUi.menuDots(this)); btnLock.setImageDrawable(PlayerUi.lock(this))
+        btnBackTop.setImageDrawable(PlayerUi.backArrow(this)); btnColorQuick.setImageDrawable(PlayerUi.slidersIcon(this)); btnMenu.setImageDrawable(PlayerUi.menuDots(this)); btnLock.setImageDrawable(PlayerUi.lock(this))
         btnRst.setImageDrawable(PlayerUi.edge(this, false)); btnNext.setImageDrawable(PlayerUi.edge(this, true))
         btnAsp.setImageDrawable(PlayerUi.aspect(this)); updSkip(); updPlay(); updMenu()
 
         btnSel.setOnClickListener { picker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "video/*"; putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true) }) }
-        f<View>(R.id.tapOverlay).setOnClickListener {
-            if (!inPl) return@setOnClickListener
-            when { locked -> toggleUnlock(); menuScrim.visibility == View.VISIBLE -> closeMenu(); drawer.isOpen() -> closeColor(); else -> setCtrls(!cVis, !cVis) }
+        btnBackTop.setOnClickListener { exitHome() }
+        val slop = ViewConfiguration.get(this).scaledTouchSlop.toFloat()
+        var gStartX = 0f; var gStartY = 0f; var gMode = 0 // 0=none, 1=bright, 2=vol, 3=speed
+        var gStartBright = 0.5f; var gStartVol = 0; var gMaxVol = 15
+        val hold2x = Runnable {
+            if (inPl && !locked && menuScrim.visibility != View.VISIBLE && !drawer.isOpen() && gMode == 0) {
+                gMode = 3; holdSpeedOn = true
+                mpv.set("speed", "2.00")
+                h.removeCallbacks(hideBadge)
+                badge.text = "2.0x »"; badge.visibility = View.VISIBLE; badge.alpha = 1f
+            }
+        }
+        f<View>(R.id.tapOverlay).setOnTouchListener { v, ev ->
+            if (!inPl) return@setOnTouchListener false
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    gStartX = ev.x; gStartY = ev.y; gMode = 0
+                    if (!locked && menuScrim.visibility != View.VISIBLE && !drawer.isOpen()) {
+                        gMaxVol = max(1, audioMgr.getStreamMaxVolume(AudioManager.STREAM_MUSIC))
+                        gStartVol = audioMgr.getStreamVolume(AudioManager.STREAM_MUSIC)
+                        gStartBright = if (curBright >= 0f) curBright else try {
+                            (Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255f).coerceIn(0.02f, 1f)
+                        } catch (_: Exception) { 0.5f }
+                        h.removeCallbacks(hold2x)
+                        h.postDelayed(hold2x, 320L)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (locked || menuScrim.visibility == View.VISIBLE || drawer.isOpen() || gMode == 3) return@setOnTouchListener true
+                    val dx = ev.x - gStartX; val dy = gStartY - ev.y
+                    if (gMode == 0 && abs(dy) > slop && abs(dy) > abs(dx)) {
+                        h.removeCallbacks(hold2x)
+                        gMode = if (gStartX < v.width / 2f) 1 else 2
+                    } else if (gMode == 0 && abs(dx) > slop) {
+                        h.removeCallbacks(hold2x)
+                        gMode = -1
+                    }
+                    if (gMode == 1) {
+                        val delta = dy / max(180f, v.height * 0.7f)
+                        curBright = (gStartBright + delta).coerceIn(0.02f, 1f)
+                        window.attributes = window.attributes.apply { screenBrightness = curBright }
+                        h.removeCallbacks(hideBadge)
+                        badge.text = "Brillo ${(curBright * 100f).roundToInt()}%"
+                        badge.visibility = View.VISIBLE; badge.alpha = 1f
+                    } else if (gMode == 2) {
+                        val delta = (dy / max(180f, v.height * 0.65f)) * gMaxVol
+                        val nv = (gStartVol + delta).roundToInt().coerceIn(0, gMaxVol)
+                        if (sysVolStart < 0) sysVolStart = gStartVol
+                        volChanged = true
+                        audioMgr.setStreamVolume(AudioManager.STREAM_MUSIC, nv, 0)
+                        h.removeCallbacks(hideBadge)
+                        badge.text = "Volumen ${((nv.toFloat() / gMaxVol) * 100f).roundToInt()}%"
+                        badge.visibility = View.VISIBLE; badge.alpha = 1f
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    h.removeCallbacks(hold2x)
+                    when (gMode) {
+                        3 -> { endHoldSpeed() }
+                        1, 2 -> { h.postDelayed(hideBadge, 700L) }
+                        0 -> {
+                            when {
+                                locked -> toggleUnlock()
+                                menuScrim.visibility == View.VISIBLE -> closeMenu()
+                                drawer.isOpen() -> closeColor()
+                                else -> setCtrls(!cVis, !cVis)
+                            }
+                        }
+                    }
+                    gMode = 0
+                    true
+                }
+                else -> false
+            }
         }
         btnDec.setOnClickListener {
             closeMenu()
@@ -138,6 +229,9 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
     }
 
     private fun padBars() {
+        val land = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        btnBackTop.visibility = if (land) View.VISIBLE else View.GONE
+        titleWrap.setPadding(PlayerUi.dp(this, if (land) 4f else 16f), PlayerUi.dp(this, 10f), PlayerUi.dp(this, 4f), PlayerUi.dp(this, 10f))
         topBar.setPadding(sL, sT, sR, 0); botBar.setPadding(sL, 0, sR, sB)
         (menuPanel.layoutParams as FrameLayout.LayoutParams).apply { topMargin = sT + PlayerUi.dp(this@MainActivity, 56f); marginEnd = sR + PlayerUi.dp(this@MainActivity, 12f); menuPanel.layoutParams = this }
         (btnUnlock.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = max(sB, PlayerUi.dp(this@MainActivity, 40f)) + PlayerUi.dp(this@MainActivity, 20f); btnUnlock.layoutParams = this }
@@ -148,7 +242,16 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         if (!mpv.loadFd(u)) { toast("No se pudo abrir el video"); return }
         h.removeCallbacks(metaRun); h.postDelayed(metaRun, 500); h.postDelayed(metaRun, 1300)
     }
-    private fun exitHome() { inPl = false; locked = false; btnUnlock.visibility = View.GONE; closeMenu(); closeColor(); h.removeCallbacks(autoHide); h.removeCallbacks(metaRun); mpv.cmd("stop"); ctrls.visibility = View.GONE; home.visibility = View.VISIBLE; PlayerUi.immersive(window, root) }
+    private fun restoreSystemLevels() {
+        curBright = -1f
+        window.attributes = window.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
+        if (volChanged && sysVolStart >= 0 && ::audioMgr.isInitialized) {
+            try { audioMgr.setStreamVolume(AudioManager.STREAM_MUSIC, sysVolStart, 0) } catch (_: Exception) {}
+            volChanged = false
+        }
+    }
+    private fun endHoldSpeed() { if (holdSpeedOn) { holdSpeedOn = false; mpv.set("speed", String.format(Locale.US, "%.2f", mpv.speeds[mpv.spIdx])); h.removeCallbacks(hideBadge); badge.visibility = View.GONE } }
+    private fun exitHome() { endHoldSpeed(); restoreSystemLevels(); inPl = false; locked = false; btnUnlock.visibility = View.GONE; closeMenu(); closeColor(); h.removeCallbacks(autoHide); h.removeCallbacks(metaRun); mpv.cmd("stop"); ctrls.visibility = View.GONE; home.visibility = View.VISIBLE; PlayerUi.immersive(window, root) }
     private fun setCtrls(s: Boolean, sc: Boolean = false) { cVis = s; h.removeCallbacks(autoHide); if (s) { lastSec = -1; updTimes(); botBar.visibility = if (drawer.isOpen()) View.GONE else View.VISIBLE; ctrls.visibility = View.VISIBLE; ctrls.animate().alpha(1f).setDuration(180).start(); if (sc) resetHide() } else ctrls.animate().alpha(0f).setDuration(200).withEndAction { if (!cVis) ctrls.visibility = View.INVISIBLE }.start() }
     private fun openColor(m: ColorDrawer.Mode) { closeMenu(); drawer.showMode(m, sT, sB, sR); botBar.visibility = View.GONE; h.removeCallbacks(autoHide) }
     private fun resetHide() { h.removeCallbacks(autoHide); if (inPl && cVis && !locked && menuScrim.visibility != View.VISIBLE && !drawer.isOpen()) h.postDelayed(autoHide, 2500L) }
