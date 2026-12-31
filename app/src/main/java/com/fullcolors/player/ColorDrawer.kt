@@ -12,12 +12,14 @@ class ColorDrawer(
     private val act: Context,
     private val mpv: MpvCtl,
     private val panel: LinearLayout,
+    private val header: LinearLayout,
     private val titleTv: TextView,
     private val tabsRow: LinearLayout,
     private val t1: TextView,
     private val t2: TextView,
     private val t3: TextView,
     private val t4: TextView,
+    private val btnPin: TextView,
     private val btnCmp: TextView,
     private val btnRst: TextView,
     private val btnCls: TextView,
@@ -35,6 +37,44 @@ class ColorDrawer(
         titleTv.setShadowLayer(4f, 0f, 1f, 0xCC000000.toInt())
         btnCmp.background = PlayerUi.box(act, 0x55000000, 0x44FFFFFF, 1, 5f)
         btnRst.background = PlayerUi.box(act, 0x55000000, 0x33FFFFFF, 1, 5f)
+        syncPinBtn()
+        btnPin.setOnClickListener {
+            val land = act.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            if (mpv.isPinned(land)) {
+                mpv.clearPin(land)
+                panel.animate().translationX(0f).translationY(0f).setDuration(140).start()
+                onToast("Posición restablecida")
+            } else {
+                mpv.savePin(land, panel.translationX, panel.translationY)
+                onToast("Posición fijada")
+            }
+            syncPinBtn()
+        }
+        var dX = 0f; var dY = 0f; var sTX = 0f; var sTY = 0f
+        header.setOnTouchListener { v, ev ->
+            val parent = panel.parent as? View ?: return@setOnTouchListener false
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    dX = ev.rawX; dY = ev.rawY
+                    sTX = panel.translationX; sTY = panel.translationY
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val maxX = ((parent.width - panel.width) / 2f).coerceAtLeast(PlayerUi.dp(act, 24f).toFloat())
+                    val minY = -(parent.height - panel.height - PlayerUi.dp(act, 12f)).coerceAtLeast(0).toFloat()
+                    panel.translationX = (sTX + (ev.rawX - dX)).coerceIn(-maxX, maxX)
+                    panel.translationY = (sTY + (ev.rawY - dY)).coerceIn(minY, 0f)
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val land = act.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                    if (mpv.isPinned(land)) mpv.savePin(land, panel.translationX, panel.translationY)
+                    true
+                }
+                else -> false
+            }
+        }
         btnCls.setOnClickListener { onClose() }
         btnCmp.setOnClickListener {
             mpv.cmpOrig = !mpv.cmpOrig
@@ -65,6 +105,14 @@ class ColorDrawer(
     private fun commitColor() {
         mpv.flushShader()
         mpv.save()
+    }
+
+    private fun syncPinBtn() {
+        val land = act.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val pin = mpv.isPinned(land)
+        btnPin.text = if (pin) "Fijado" else "Fijar"
+        btnPin.setTextColor(if (pin) Color.BLACK else 0xFFEAEAEA.toInt())
+        btnPin.background = PlayerUi.box(act, if (pin) Color.WHITE else 0x55000000, 0x44FFFFFF, 1, 5f)
     }
 
     private fun syncCompareBtn() {
@@ -111,16 +159,28 @@ class ColorDrawer(
     fun layout(sT: Int, sB: Int, sR: Int, sL: Int = 0) {
         val land = act.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val lp = panel.layoutParams as FrameLayout.LayoutParams
-        // Low full-width bottom strip in BOTH portrait & landscape so center/top of video stays completely clean!
-        lp.width = -1
-        lp.gravity = Gravity.BOTTOM
         if (land) {
-            lp.height = PlayerUi.dp(act, 178f) + sB
-            panel.setPadding(sL, 0, sR, sB)
+            // Compact floating draggable card in landscape (clean, zero overlap with hidden botBar)
+            lp.width = PlayerUi.dp(act, 344f)
+            lp.height = PlayerUi.dp(act, 210f)
+            lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            lp.setMargins(sL + PlayerUi.dp(act, 6f), 0, sR + PlayerUi.dp(act, 6f), sB + PlayerUi.dp(act, 6f))
+            panel.setPadding(0, 0, 0, 0)
         } else {
-            lp.height = PlayerUi.dp(act, 224f) + sB
-            panel.setPadding(0, 0, 0, sB)
+            lp.width = -1
+            lp.height = PlayerUi.dp(act, 224f)
+            lp.gravity = Gravity.BOTTOM
+            lp.setMargins(PlayerUi.dp(act, 6f), 0, PlayerUi.dp(act, 6f), sB + PlayerUi.dp(act, 4f))
+            panel.setPadding(0, 0, 0, 0)
         }
+        if (mpv.isPinned(land)) {
+            panel.translationX = mpv.pinX(land)
+            panel.translationY = mpv.pinY(land)
+        } else {
+            panel.translationX = 0f
+            panel.translationY = 0f
+        }
+        syncPinBtn()
         setPanelAlpha(false)
         panel.layoutParams = lp
     }

@@ -42,22 +42,46 @@ object PlayerUi {
 
     fun panelGlass(c: Context, fill: Int, stroke: Int, land: Boolean) = GradientDrawable().apply {
         setColor(fill)
-        val r = dp(c, 10f).toFloat()
-        cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+        val r = dp(c, 12f).toFloat()
+        cornerRadius = r
         setStroke(dp(c, 1f), stroke)
+    }
+
+    fun infoSection(c: Context, p: LinearLayout, title: String, desc: String) {
+        p.addView(TextView(c).apply {
+            text = title
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 10f); bottomMargin = dp(c, 2f) }
+        })
+        p.addView(TextView(c).apply {
+            text = desc
+            setTextColor(0xFFB8B8B8.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setLineSpacing(dp(c, 2f).toFloat(), 1f)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(c, 8f) }
+        })
+        p.addView(View(c).apply {
+            setBackgroundColor(0x16FFFFFF)
+            layoutParams = LinearLayout.LayoutParams(-1, dp(c, 1f)).apply { bottomMargin = dp(c, 4f) }
+        })
     }
 
     fun immersive(w: Window, root: View) {
         WindowCompat.setDecorFitsSystemWindows(w, false)
-        WindowInsetsControllerCompat(w, root).apply {
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            hide(WindowInsetsCompat.Type.systemBars())
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsetsControllerCompat(w, root).apply {
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                hide(WindowInsetsCompat.Type.systemBars())
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            w.decorView.systemUiVisibility = (
+                View.SYSTEM_UI_FLAG_IMMERSIVE or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_FULLSCREEN)
         }
-        @Suppress("DEPRECATION")
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) w.decorView.systemUiVisibility = (
-            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_FULLSCREEN)
         navVisFlag = false
         navEmit?.invoke()
     }

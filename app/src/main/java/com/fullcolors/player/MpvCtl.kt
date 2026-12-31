@@ -13,9 +13,14 @@ import java.io.File
 import java.util.Locale
 
 class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
-    enum class Aspect(val label: String, val ka: String, val ar: String, val ps: String) {
-        ORIGINAL("Original", "yes", "-1", "0.0"), R16_9("16:9", "yes", "16:9", "0.0"),
-        R4_3("4:3", "yes", "4:3", "0.0"), STRETCH("Expandir", "no", "-1", "0.0"), FILL("Rellenar", "yes", "-1", "1.0")
+    enum class Aspect(val label: String, val ka: String, val ar: String, val ps: String, val ratio: Double) {
+        ORIGINAL("Original", "yes", "-1", "0.0", 0.0),
+        R16_9("16:9", "yes", "16:9", "0.0", 16.0 / 9.0),
+        R18_9("18:9", "yes", "18:9", "0.0", 18.0 / 9.0),
+        R21_9("21:9", "yes", "21:9", "0.0", 21.0 / 9.0),
+        R4_3("4:3", "yes", "4:3", "0.0", 4.0 / 3.0),
+        STRETCH("Expandir", "no", "-1", "0.0", -1.0),
+        FILL("Rellenar", "yes", "-1", "1.0", -2.0)
     }
     enum class Dec(val label: String, val mpv: String) { HW("HW", "mediacodec"), HW_P("HW+", "mediacodec-copy"), SW("SW", "no") }
 
@@ -23,7 +28,8 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
     data class VideoHint(val label: String, val tip: String, val apply: () -> Unit)
 
     private val shHandler = Handler(Looper.getMainLooper())
-    private var shFlip = false
+    private var shVer = 0
+    private var lastShaderFile: File? = null
     private var shLoaded = false
     private var lastShaderSrc: String? = null
     private var lastHdr = -1
@@ -36,6 +42,7 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
     var showRem = prefs.getBoolean("rem", false)
     var dec = Dec.entries.firstOrNull { it.mpv == prefs.getString("hwdec_v2", Dec.HW.mpv) } ?: Dec.HW
     var directMode = prefs.getBoolean("direct_mode", false)
+    var oldRescue = false
     var asp = Aspect.ORIGINAL
     val speeds = doubleArrayOf(0.5, 0.75, 1.0, 1.25, 1.5, 2.0)
     var spIdx = 2
@@ -71,7 +78,8 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
                 "video-sync" to "audio", "framedrop" to "vo",
                 "hr-seek" to "no", "hr-seek-framedrop" to "yes",
                 "scale-antiring" to "0", "cscale-antiring" to "0", "dscale-antiring" to "0",
-                "swapchain-depth" to "3", "gpu-shader-cache" to "yes", "opengl-early-flush" to "no",
+                "swapchain-depth" to "3", "gpu-shader-cache" to "no", "opengl-early-flush" to "no",
+                "af" to "scaletempo",
                 "vd-lavc-fast" to "yes", "vd-lavc-dr" to "yes", "vd-lavc-threads" to "6",
                 "vd-lavc-skiploopfilter" to "nonref", "audio-buffer" to "0.25",
                 "demuxer-max-bytes" to "28MiB", "demuxer-max-back-bytes" to "8MiB",
@@ -120,7 +128,7 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
         setNum("hue", 0f)
 
         shHandler.removeCallbacks(shRun)
-        if (immediate) pushShaderNow() else shHandler.postDelayed(shRun, 28L)
+        if (immediate) pushShaderNow() else shHandler.postDelayed(shRun, 55L)
     }
 
     fun flushShader() {
@@ -168,7 +176,8 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
     private fun clearShader() {
         if (shLoaded || lastShaderSrc != null) {
             cmd("change-list", "glsl-shaders", "clr", "")
-            set("glsl-shaders", "")
+            lastShaderFile?.let { try { it.delete() } catch (_: Exception) {} }
+            lastShaderFile = null
             shLoaded = false
             lastShaderSrc = null
         }
@@ -177,25 +186,64 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
     private fun pushShaderNow() {
         if (!ready || directMode || cmpOrig || ultra) { clearShader(); return }
         val extraCo = (co - 100f).coerceAtLeast(0f)
-        val src = MpvShaders.build(extraCo, sa, hu, tmp, tnt, vib, shd, hi, blk, cas, anm, dn)
-        if (src == null) { clearShader(); return }
-        if (src == lastShaderSrc && shLoaded) return
+        val srcKey = MpvShaders.build(extraCo, sa, hu, tmp, tnt, vib, shd, hi, blk, cas, anm, dn, 0)
+        if (srcKey == null) { clearShader(); return }
+        if (srcKey == lastShaderSrc && shLoaded) return
         try {
-            shFlip = !shFlip
-            val f = File(ctx.cacheDir, if (shFlip) "fc_out_a.glsl" else "fc_out_b.glsl")
+            val nextVer = ++shVer
+            val src = MpvShaders.build(extraCo, sa, hu, tmp, tnt, vib, shd, hi, blk, cas, anm, dn, nextVer) ?: return
+            val prev = lastShaderFile
+            val f = File(ctx.cacheDir, "fc_out_${nextVer}.glsl")
             f.writeText(src)
             f.setReadable(true, false)
+            cmd("change-list", "glsl-shaders", "clr", "")
             cmd("change-list", "glsl-shaders", "set", f.absolutePath)
+            prev?.let { try { it.delete() } catch (_: Exception) {} }
+            lastShaderFile = f
             shLoaded = true
-            lastShaderSrc = src
+            lastShaderSrc = srcKey
         } catch (_: Exception) {}
     }
+
+    fun applySpeed(spd: Double) {
+        // Dynamic framedrop: smooth 'vo' at normal speed, 'decoder+vo' at high speed (>1.25x) so 2.0x never chokes!
+        set("framedrop", if (spd > 1.25) "decoder+vo" else "vo")
+        set("speed", String.format(Locale.US, "%.2f", spd))
+    }
+
+    fun setOldRescue(on: Boolean) {
+        oldRescue = on
+        if (on) {
+            set("deinterlace", "auto")
+            co = 8f; blk = 6f; vib = 12f; cas = 20; dn = 1; scl = 1
+            ultra = false; cmpOrig = false
+            applyColor(true)
+        } else {
+            set("deinterlace", "no")
+            resetSessionColor()
+        }
+    }
+
+    fun isPinned(land: Boolean) = prefs.getBoolean(if (land) "pin_land" else "pin_port", false)
+    fun pinX(land: Boolean) = prefs.getFloat(if (land) "pin_land_x" else "pin_port_x", 0f)
+    fun pinY(land: Boolean) = prefs.getFloat(if (land) "pin_land_y" else "pin_port_y", 0f)
+    fun savePin(land: Boolean, x: Float, y: Float) = prefs.edit()
+        .putBoolean(if (land) "pin_land" else "pin_port", true)
+        .putFloat(if (land) "pin_land_x" else "pin_port_x", x)
+        .putFloat(if (land) "pin_land_y" else "pin_port_y", y)
+        .apply()
+    fun clearPin(land: Boolean) = prefs.edit()
+        .putBoolean(if (land) "pin_land" else "pin_port", false)
+        .remove(if (land) "pin_land_x" else "pin_port_x")
+        .remove(if (land) "pin_land_y" else "pin_port_y")
+        .apply()
 
     fun resetSessionColor() {
         br = 0f; co = 0f; sa = 0f; ga = 0f; hu = 0f
         tmp = 0f; tnt = 0f; vib = 0f; shd = 0f; hi = 0f; blk = 0f
         sh = 0; cas = 0; anm = 0; dn = 0
-        hdr = 0; scl = 0; hp = false; ultra = false; cmpOrig = false
+        hdr = 0; scl = 0; hp = false; ultra = false; cmpOrig = false; oldRescue = false
+        set("deinterlace", "no")
         applyColor(true)
     }
 
@@ -290,7 +338,7 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
             if (startSec > 0.5) cmd("seek", String.format(Locale.US, "%.2f", startSec), "absolute")
             applyAsp()
             if (keepColor) applyColor(true)
-            set("speed", String.format(Locale.US, "%.2f", speeds[spIdx])); true
+            applySpeed(speeds[spIdx]); true
         } catch (_: Exception) { false }
     }
 

@@ -9,7 +9,7 @@ object MpvShaders {
     fun build(
         extraCo: Float, sa: Float, hu: Float,
         temp: Float, tint: Float, vib: Float, shd: Float, hi: Float, blk: Float,
-        cas: Int, anime: Int, denoise: Int
+        cas: Int, anime: Int, denoise: Int, ver: Int = 0
     ): String? {
         val hasSa = abs(sa) > 0.01f
         val hasHu = abs(hu) > 0.01f
@@ -24,7 +24,7 @@ object MpvShaders {
         val sb = StringBuilder()
         sb.appendLine("//!HOOK OUTPUT")
         sb.appendLine("//!BIND HOOKED")
-        sb.appendLine("//!DESC fc_out")
+        sb.appendLine("//!DESC fc_out_$ver")
         sb.appendLine("vec4 hook() {")
         sb.appendLine("    vec4 base = HOOKED_tex(HOOKED_pos);")
         sb.appendLine("    vec3 rgb = clamp(base.rgb, 0.0, 1.0);")
