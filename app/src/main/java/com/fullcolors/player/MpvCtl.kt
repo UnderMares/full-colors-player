@@ -35,37 +35,24 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
     var skip = if (prefs.getInt("skip", 5) == 10) 10 else 5
     var showRem = prefs.getBoolean("rem", false)
     var dec = Dec.entries.firstOrNull { it.mpv == prefs.getString("hwdec_v2", Dec.HW.mpv) } ?: Dec.HW
+    var directMode = prefs.getBoolean("direct_mode", false)
     var asp = Aspect.ORIGINAL
     val speeds = doubleArrayOf(0.5, 0.75, 1.0, 1.25, 1.5, 2.0)
     var spIdx = 2
     var cmpOrig = false
 
-    // Básico (0.1 precision, unclamped true extremes via MpvShaders)
-    var br = prefs.getFloat("br_f", 0f); var co = prefs.getFloat("co_f", 0f); var sa = prefs.getFloat("sa_f", 0f)
-    var ga = prefs.getFloat("ga_f", 0f); var hu = prefs.getFloat("hu_f", 0f)
-
-    // Más (+ icon)
-    var tmp = prefs.getFloat("tmp_f", 0f); var tnt = prefs.getFloat("tnt_f", 0f); var vib = prefs.getFloat("vib_f", 0f)
-    var shd = prefs.getFloat("shd_f", 0f); var hi = prefs.getFloat("hi_f", 0f); var blk = prefs.getFloat("blk_f", 0f)
-
-    // Mejora y pruebas
-    var sh = prefs.getInt("sh", 0)
-    var cas = prefs.getInt("cas", 0)
-    var anm = prefs.getInt("anm", 0)
-    var dn = prefs.getInt("dn", 0)
-    var hdr = prefs.getInt("hdr", 0)
-    var scl = prefs.getInt("scl", 0)
-    var hp = prefs.getBoolean("hp", false)
-    var ultra = prefs.getBoolean("ultra", false)
+    // Session-only color & enhancements: always start neutral (Original) on every video!
+    var br = 0f; var co = 0f; var sa = 0f; var ga = 0f; var hu = 0f
+    var tmp = 0f; var tnt = 0f; var vib = 0f; var shd = 0f; var hi = 0f; var blk = 0f
+    var sh = 0; var cas = 0; var anm = 0; var dn = 0
+    var hdr = 0; var scl = 0; var hp = false; var ultra = false
 
     var fileSize = -1L
 
+    // Only persist general preferences (NOT per-video color adjustments)
     fun save() = prefs.edit()
-        .putInt("skip", skip).putBoolean("rem", showRem).putString("hwdec_v2", dec.mpv)
-        .putFloat("br_f", br).putFloat("co_f", co).putFloat("sa_f", sa).putFloat("ga_f", ga).putFloat("hu_f", hu)
-        .putFloat("tmp_f", tmp).putFloat("tnt_f", tnt).putFloat("vib_f", vib).putFloat("shd_f", shd).putFloat("hi_f", hi).putFloat("blk_f", blk)
-        .putInt("sh", sh).putInt("cas", cas).putInt("anm", anm).putInt("dn", dn)
-        .putInt("hdr", hdr).putInt("scl", scl).putBoolean("hp", hp).putBoolean("ultra", ultra)
+        .putInt("skip", skip).putBoolean("rem", showRem)
+        .putString("hwdec_v2", dec.mpv).putBoolean("direct_mode", directMode)
         .apply()
 
     fun init(obs: MPVLib.EventObserver) {
@@ -73,21 +60,22 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
             MPVLib.create(ctx.applicationContext)
             mapOf(
                 "config" to "no", "profile" to "fast",
-                "vo" to "gpu", "gpu-context" to "android", "gpu-api" to "opengl", "opengl-es" to "yes",
-                "ao" to "audiotrack,opensles", "hwdec" to dec.mpv,
+                "vo" to (if (directMode) "mediacodec_embed" else "gpu"),
+                "gpu-context" to "android", "gpu-api" to "opengl", "opengl-es" to "yes",
+                "ao" to "audiotrack,opensles", "hwdec" to (if (directMode) "mediacodec" else dec.mpv),
                 "hwdec-codecs" to "h264,hevc,vp9,vp8,mpeg4,mpeg2video,h263",
                 "scale" to "bilinear", "cscale" to "bilinear", "dscale" to "bilinear",
                 "correct-downscaling" to "no", "linear-downscaling" to "no", "sigmoid-upscaling" to "no",
                 "dither-depth" to "no", "deband" to "no",
                 "fbo-format" to "rgba8", "cache" to "yes",
-                "video-sync" to "audio", "framedrop" to "decoder+vo",
+                "video-sync" to "audio", "framedrop" to "vo",
                 "hr-seek" to "no", "hr-seek-framedrop" to "yes",
                 "scale-antiring" to "0", "cscale-antiring" to "0", "dscale-antiring" to "0",
                 "swapchain-depth" to "3", "gpu-shader-cache" to "yes", "opengl-early-flush" to "no",
                 "vd-lavc-fast" to "yes", "vd-lavc-dr" to "yes", "vd-lavc-threads" to "6",
-                "vd-lavc-skiploopfilter" to "nonref", "audio-buffer" to "0.3",
-                "demuxer-max-bytes" to "64MiB", "demuxer-max-back-bytes" to "16MiB",
-                "demuxer-readahead-secs" to "5",
+                "vd-lavc-skiploopfilter" to "nonref", "audio-buffer" to "0.25",
+                "demuxer-max-bytes" to "28MiB", "demuxer-max-back-bytes" to "8MiB",
+                "demuxer-readahead-secs" to "3",
                 "keep-open" to "yes", "sub-auto" to "fuzzy"
             ).forEach { MPVLib.setOptionString(it.key, it.value) }
             MPVLib.init(); MPVLib.addObserver(obs)
@@ -116,22 +104,23 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
     }
 
     fun applyColorOnly(immediate: Boolean = false) {
-        if (cmpOrig || ultra) {
+        if (directMode || cmpOrig || ultra) {
             setNum("brightness", 0f); setNum("contrast", 0f); setNum("saturation", 0f)
             setNum("gamma", 0f); setNum("hue", 0f)
             shHandler.removeCallbacks(shRun)
             clearShader()
             return
         }
-        // Native GPU uniforms give 0ms instant response across SW/HW+/HW; shader adds overflow (>100) + extra grading!
+        // Brightness/contrast/gamma work natively in 0ms; saturation (-100..+200) & hue (-180..+180)
+        // run 100% inside MpvShaders so there is ZERO dead zone or jump at 100.0 on Moto G7 Power HW!
         setNum("brightness", br.coerceIn(-100f, 100f))
         setNum("contrast", co.coerceIn(-100f, 100f))
-        setNum("saturation", sa.coerceIn(-100f, 100f))
+        setNum("saturation", 0f)
         setNum("gamma", ga.coerceIn(-100f, 100f))
-        setNum("hue", (hu / 1.8f).coerceIn(-100f, 100f))
+        setNum("hue", 0f)
 
         shHandler.removeCallbacks(shRun)
-        if (immediate) pushShaderNow() else shHandler.postDelayed(shRun, 95L)
+        if (immediate) pushShaderNow() else shHandler.postDelayed(shRun, 28L)
     }
 
     fun flushShader() {
@@ -186,10 +175,9 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
     }
 
     private fun pushShaderNow() {
-        if (!ready || cmpOrig || ultra) { clearShader(); return }
+        if (!ready || directMode || cmpOrig || ultra) { clearShader(); return }
         val extraCo = (co - 100f).coerceAtLeast(0f)
-        val extraSa = (sa - 100f).coerceAtLeast(0f)
-        val src = MpvShaders.build(extraCo, extraSa, 0f, tmp, tnt, vib, shd, hi, blk, cas, anm, dn)
+        val src = MpvShaders.build(extraCo, sa, hu, tmp, tnt, vib, shd, hi, blk, cas, anm, dn)
         if (src == null) { clearShader(); return }
         if (src == lastShaderSrc && shLoaded) return
         try {
@@ -203,12 +191,16 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
         } catch (_: Exception) {}
     }
 
-    fun resetAll() {
+    fun resetSessionColor() {
         br = 0f; co = 0f; sa = 0f; ga = 0f; hu = 0f
         tmp = 0f; tnt = 0f; vib = 0f; shd = 0f; hi = 0f; blk = 0f
         sh = 0; cas = 0; anm = 0; dn = 0
         hdr = 0; scl = 0; hp = false; ultra = false; cmpOrig = false
-        applyColor(true); save()
+        applyColor(true)
+    }
+
+    fun resetAll() {
+        resetSessionColor()
     }
 
     fun applyFixedPreset(
@@ -287,11 +279,17 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
         return name.substringBeforeLast('.')
     }
 
-    fun loadFd(uri: Uri): Boolean {
+    fun loadFd(uri: Uri, startSec: Double = 0.0, keepColor: Boolean = false): Boolean {
         if (!ready) return false
         return try {
             val fd = ctx.contentResolver.openFileDescriptor(uri, "r")?.detachFd() ?: return false
-            cmd("loadfile", "fd://$fd"); set("pause", "no"); set("hwdec", dec.mpv); applyAsp(); applyColor(true)
+            if (!keepColor) resetSessionColor()
+            set("vo", if (directMode) "mediacodec_embed" else "gpu")
+            set("hwdec", if (directMode) "mediacodec" else dec.mpv)
+            cmd("loadfile", "fd://$fd"); set("pause", "no")
+            if (startSec > 0.5) cmd("seek", String.format(Locale.US, "%.2f", startSec), "absolute")
+            applyAsp()
+            if (keepColor) applyColor(true)
             set("speed", String.format(Locale.US, "%.2f", speeds[spIdx])); true
         } catch (_: Exception) { false }
     }

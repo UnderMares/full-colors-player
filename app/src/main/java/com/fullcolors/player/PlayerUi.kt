@@ -27,20 +27,23 @@ object PlayerUi {
         if (sw > 0) setStroke(dp(c, sw.toFloat()), stroke)
     }
 
+    private var navVisFlag = false
+    private var navEmit: (() -> Unit)? = null
+
     fun barFadeTop() = GradientDrawable(
         GradientDrawable.Orientation.TOP_BOTTOM,
-        intArrayOf(0x94000000.toInt(), 0x4A000000, 0x00000000)
+        intArrayOf(0xCC000000.toInt(), 0x8C000000.toInt(), 0x2E000000, 0x00000000)
     )
 
     fun barFadeBot() = GradientDrawable(
         GradientDrawable.Orientation.BOTTOM_TOP,
-        intArrayOf(0xA0000000.toInt(), 0x50000000, 0x00000000)
+        intArrayOf(0xD4000000.toInt(), 0x90000000.toInt(), 0x33000000, 0x00000000)
     )
 
     fun panelGlass(c: Context, fill: Int, stroke: Int, land: Boolean) = GradientDrawable().apply {
         setColor(fill)
         val r = dp(c, 10f).toFloat()
-        cornerRadii = if (land) floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r) else floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+        cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
         setStroke(dp(c, 1f), stroke)
     }
 
@@ -55,6 +58,8 @@ object PlayerUi {
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                 or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_FULLSCREEN)
+        navVisFlag = false
+        navEmit?.invoke()
     }
 
     fun fallbackInsets(c: Context): IntArray {
@@ -66,7 +71,6 @@ object PlayerUi {
 
     fun watchInsets(act: Activity, root: View, onUpd: (Int, Int, Int, Int, Boolean) -> Unit) {
         var lastIns: WindowInsetsCompat? = null
-        var navVisFlag = false
         fun emit() {
             val ins = lastIns
             val land = act.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -78,7 +82,8 @@ object PlayerUi {
             val sysIgn = ins?.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars())
             val navLive = ins?.getInsets(WindowInsetsCompat.Type.navigationBars())
             val apiVisible = ins?.isVisible(WindowInsetsCompat.Type.navigationBars()) ?: false
-            val navOn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) apiVisible else (apiVisible || navVisFlag)
+            // Android 10 (API 29) can report isVisible=true even when immersive hides the 3 buttons; trust navVisFlag!
+            val navOn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) apiVisible else navVisFlag
             // Portrait: nudge ~2-3mm tighter onto the Moto G7 Power notch bottom edge;
             // Landscape: start flush at y=0 and bottom=0 (no top/bottom notch).
             val rawSt = when {
@@ -95,6 +100,7 @@ object PlayerUi {
                 onUpd(st, liveB, max(cutLeft, 0), max(cutRight, 0), navOn)
             }
         }
+        navEmit = ::emit
         val fb = fallbackInsets(act); onUpd(fb[0], fb[1], fb[2], fb[3], false)
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, ins ->
             lastIns = ins
@@ -348,7 +354,7 @@ object PlayerUi {
         fun fmt(v: Float) = (if (v > 0f) "+" else "") + String.format(Locale.US, "%.1f", v) + unit
         val wrap = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(c, 5f) }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(c, 2f) }
         }
         val hd = LinearLayout(c).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -416,7 +422,7 @@ object PlayerUi {
         valTv.setOnClickListener { applyVal(0f) }
         val barRow = LinearLayout(c).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(-1, dp(c, 28f))
+            layoutParams = LinearLayout.LayoutParams(-1, dp(c, 26f))
         }
         sb = SeekBar(c).apply {
             max = steps; progress = ((cur - mn) * 10f).roundToInt().coerceIn(0, steps)

@@ -57,13 +57,8 @@ class ColorDrawer(
 
     private fun setPanelAlpha(dragging: Boolean) {
         val land = act.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val fill = when {
-            dragging && land -> 0x14000000
-            dragging -> 0x1A000000
-            land -> 0x52000000
-            else -> 0x5E000000
-        }
-        val stroke = if (dragging) 0x14FFFFFF else 0x26FFFFFF
+        val fill = if (dragging) 0x22000000 else 0x82000000.toInt()
+        val stroke = if (dragging) 0x1AFFFFFF else 0x2EFFFFFF
         panel.background = PlayerUi.panelGlass(act, fill, stroke, land)
     }
 
@@ -113,24 +108,27 @@ class ColorDrawer(
         }
     }
 
-    fun layout(sT: Int, sB: Int, sR: Int) {
+    fun layout(sT: Int, sB: Int, sR: Int, sL: Int = 0) {
         val land = act.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val lp = panel.layoutParams as FrameLayout.LayoutParams
+        // Low full-width bottom strip in BOTH portrait & landscape so center/top of video stays completely clean!
+        lp.width = -1
+        lp.gravity = Gravity.BOTTOM
         if (land) {
-            lp.width = PlayerUi.dp(act, 240f); lp.height = -1; lp.gravity = Gravity.END
-            panel.setPadding(0, sT, sR, 0)
+            lp.height = PlayerUi.dp(act, 178f) + sB
+            panel.setPadding(sL, 0, sR, sB)
         } else {
-            lp.width = -1; lp.height = PlayerUi.dp(act, 196f) + sB; lp.gravity = Gravity.BOTTOM
+            lp.height = PlayerUi.dp(act, 224f) + sB
             panel.setPadding(0, 0, 0, sB)
         }
         setPanelAlpha(false)
         panel.layoutParams = lp
     }
 
-    fun showMode(m: Mode, sT: Int, sB: Int, sR: Int) {
+    fun showMode(m: Mode, sT: Int, sB: Int, sR: Int, sL: Int = 0) {
         mode = m
         sub = 0
-        layout(sT, sB, sR)
+        layout(sT, sB, sR, sL)
         render()
         panel.visibility = View.VISIBLE
     }
