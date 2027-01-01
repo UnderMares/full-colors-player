@@ -47,6 +47,75 @@ object PlayerUi {
         setStroke(dp(c, 1f), stroke)
     }
 
+    fun noteCard(c: Context, p: LinearLayout, title: String?, body: String, compact: Boolean = false) {
+        val card = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            val px = dp(c, if (compact) 8f else 10f)
+            val py = dp(c, if (compact) 6f else 8f)
+            setPadding(px, py, px, py)
+            background = box(c, 0x1AFFFFFF, 0x22FFFFFF, 1, 6f)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(c, if (compact) 5f else 7f)
+            }
+        }
+        if (!title.isNullOrBlank()) {
+            card.addView(TextView(c).apply {
+                text = title
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 10.5f else 11.5f)
+                paint.isFakeBoldText = true
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(c, 2f) }
+            })
+        }
+        card.addView(TextView(c).apply {
+            text = body
+            setTextColor(0xFFD0D0D0.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 9.5f else 10.5f)
+            setLineSpacing(dp(c, 1.5f).toFloat(), 1f)
+        })
+        p.addView(card)
+    }
+
+    fun infoCard(
+        c: Context,
+        p: LinearLayout,
+        title: String,
+        what: String,
+        whenOk: String,
+        whenNo: String,
+        perf: String
+    ) {
+        val card = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = dp(c, 12f)
+            setPadding(pad, dp(c, 10f), pad, dp(c, 10f))
+            background = box(c, 0x14FFFFFF, 0x24FFFFFF, 1, 8f)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(c, 10f) }
+        }
+        card.addView(TextView(c).apply {
+            text = title
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            paint.isFakeBoldText = true
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(c, 6f) }
+        })
+        fun row(lbl: String, valText: String, mb: Float = 4f) {
+            val tv = TextView(c).apply {
+                text = "$lbl: $valText"
+                setTextColor(0xFFD8D8D8.toInt())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setLineSpacing(dp(c, 2f).toFloat(), 1f)
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(c, mb) }
+            }
+            card.addView(tv)
+        }
+        row("Qué hace", what)
+        row("Cuándo se nota", whenOk)
+        row("Cuándo no aplica", whenNo)
+        row("Impacto en fluidez", perf, 0f)
+        p.addView(card)
+    }
+
     fun infoSection(c: Context, p: LinearLayout, title: String, desc: String) {
         p.addView(TextView(c).apply {
             text = title
@@ -412,6 +481,7 @@ object PlayerUi {
             var ticks = 0
             val rep = object : Runnable {
                 override fun run() {
+                    if (ticks == 0) onDrag(true)
                     ticks++
                     val mult = if (ticks > 12) 5f else 1f
                     applyVal(cur + delta * mult)
@@ -423,7 +493,6 @@ object PlayerUi {
                     MotionEvent.ACTION_DOWN -> {
                         v.parent?.requestDisallowInterceptTouchEvent(true)
                         ticks = 0
-                        onDrag(true)
                         cur = ((cur + delta) * 10f).roundToInt() / 10f
                         cur = cur.coerceIn(mn, mx)
                         valTv.text = fmt(cur)
@@ -435,7 +504,7 @@ object PlayerUi {
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         rH.removeCallbacks(rep)
-                        onDrag(false)
+                        if (ticks > 0) onDrag(false)
                         onCommit()
                         true
                     }

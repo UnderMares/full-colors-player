@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.provider.Settings
 import android.content.res.Configuration
 import android.graphics.Color
+import android.util.TypedValue
 import android.net.Uri
 import android.os.*
 import android.view.*
@@ -33,7 +34,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
     private lateinit var btnBack: ImageButton; private lateinit var btnPlay: ImageButton; private lateinit var btnFwd: ImageButton
     private lateinit var btnUnlock: TextView; private lateinit var badge: TextView
     private lateinit var menuScrim: FrameLayout; private lateinit var menuScroll: ScrollView; private lateinit var menuPanel: LinearLayout
-    private lateinit var infoOverlay: LinearLayout; private lateinit var infoTopBar: LinearLayout; private lateinit var infoBody: LinearLayout
+    private lateinit var infoOverlay: LinearLayout; private lateinit var infoTopBar: LinearLayout; private lateinit var infoBody: LinearLayout; private lateinit var infoTabsRow: LinearLayout; private lateinit var infoScroll: ScrollView; private var infoTab = 0
     private lateinit var btnSkipQ: TextView; private lateinit var btnDec: TextView; private lateinit var btnColorQ: ImageButton; private lateinit var btnMenuRef: ImageButton
     private lateinit var mOldRescue: TextView; private lateinit var mSpd: TextView; private lateinit var mSkip: TextView; private lateinit var mDirect: TextView
 
@@ -92,8 +93,8 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
     override fun onStart() {
         super.onStart()
         if (::audioMgr.isInitialized) {
-            sysVolStart = audioMgr.getStreamVolume(AudioManager.STREAM_MUSIC)
-            volChanged = false
+            if (sysVolStart < 0) sysVolStart = audioMgr.getStreamVolume(AudioManager.STREAM_MUSIC)
+            setZeroVolume()
         }
     }
     override fun onPause() { h.removeCallbacks(loopRun); endHoldSpeed(); super.onPause() }
@@ -118,14 +119,19 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         tvEl = f(R.id.tvElapsed); tvEnd = f(R.id.tvEndTime); bar = f(R.id.seekBar)
         btnBack = f(R.id.btnBackSkip); btnPlay = f(R.id.btnPlayPause); btnFwd = f(R.id.btnForwardSkip)
         btnUnlock = f(R.id.btnUnlock); badge = f(R.id.tvBadge); menuScrim = f(R.id.menuScrim); menuScroll = f(R.id.menuScroll); menuPanel = f(R.id.menuPanel)
-        infoOverlay = f(R.id.infoOverlay); infoTopBar = f(R.id.infoTopBar); infoBody = f(R.id.infoBody)
+        infoOverlay = f(R.id.infoOverlay); infoTopBar = f(R.id.infoTopBar); infoBody = f(R.id.infoBody); infoTabsRow = f(R.id.infoTabsRow); infoScroll = f(R.id.infoScroll)
         btnSkipQ = f(R.id.btnSkipQuick); btnDec = f(R.id.btnDecoderQuick); mOldRescue = f(R.id.menuOldRescue); mSpd = f(R.id.menuSpeed); mSkip = f(R.id.menuSkip); mDirect = f(R.id.menuDirect)
         val btnSel: TextView = f(R.id.btnSelectVideo); val btnMenu: ImageButton = f(R.id.btnMenu); val btnColorQuick: ImageButton = f(R.id.btnColorQuick)
         btnColorQ = btnColorQuick; btnMenuRef = btnMenu
         val btnLock: ImageButton = f(R.id.btnLock); val btnRst: ImageButton = f(R.id.btnRestart)
         val btnNext: ImageButton = f(R.id.btnNext); val btnAsp: ImageButton = f(R.id.btnAspect)
         drawer = ColorDrawer(this, mpv, f(R.id.colorPanel), f(R.id.colorPanelHeader), f(R.id.colorPanelTitle), f(R.id.colorTabsRow), f(R.id.tabBasico), f(R.id.tabMejora), f(R.id.tabPresets),
-            f(R.id.tabMas), f(R.id.btnPinPanel), f(R.id.btnCompare), f(R.id.btnResetColor), f(R.id.btnCloseColor), f(R.id.colorContentInner), ::toast, ::closeColor)
+            f(R.id.tabMas), f(R.id.btnPinPanel), f(R.id.btnCompare), f(R.id.btnResetColor), f(R.id.btnCloseColor), f(R.id.colorContentInner), ::toast, ::closeColor) {
+            if (idx in list.indices) {
+                mpv.loadFd(list[idx], pos, keepColor = true)
+                h.postDelayed({ applySurfaceAspect() }, 300)
+            }
+        }
 
         btnSel.background = PlayerUi.box(this, Color.WHITE, 0, 0, 8f)
         badge.background = PlayerUi.box(this, 0xCC111111.toInt(), 0x33FFFFFF, 1, 8f)
@@ -272,6 +278,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
             toast(if (next) "Rescate viejo: On" else "Rescate viejo: Off")
             closeMenu()
         }
+        f<TextView>(R.id.menuOtros).setOnClickListener { openColor(ColorDrawer.Mode.OTROS) }
         f<TextView>(R.id.menuInfo).setOnClickListener { openInfo() }
         mSpd.setOnClickListener { mpv.spIdx = (mpv.spIdx + 1) % mpv.speeds.size; mpv.applySpeed(mpv.speeds[mpv.spIdx]); updMenu(); toast("Velocidad: ${PlayerUi.fmtSpeed(mpv.speeds[mpv.spIdx])}"); closeMenu() }
         mSkip.setOnClickListener { mpv.skip = if (mpv.skip == 5) 10 else 5; mpv.save(); updSkip(); updMenu(); toast("Salto: ${mpv.skip}s"); closeMenu() }
@@ -375,8 +382,17 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
     }
     private fun openPicker() { picker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "video/*"; putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true) }) }
     private fun openPlayer(u: Uri) { inPl = true; locked = false; btnUnlock.visibility = View.GONE; home.visibility = View.GONE; ctrls.visibility = View.VISIBLE; PlayerUi.immersive(window, root); setCtrls(true, true); if (svOk) load(u) else pending = u }
+    private fun setZeroVolume() {
+        if (!::audioMgr.isInitialized) return
+        try {
+            if (sysVolStart < 0) sysVolStart = audioMgr.getStreamVolume(AudioManager.STREAM_MUSIC)
+            audioMgr.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+            volChanged = true
+        } catch (_: Exception) {}
+    }
     private fun load(u: Uri) {
         h.removeCallbacks(loopRun); tvTitle.text = mpv.queryTitle(u); tvInfo.text = "Cargando..."; pos = 0.0; dur = 0.0; lastSec = -1; metaOk = false; bar.progress = 0; updTimes()
+        setZeroVolume()
         if (!mpv.loadFd(u)) { toast("No se pudo abrir el video"); return }
         h.removeCallbacks(metaRun); h.postDelayed(metaRun, 500); h.postDelayed(metaRun, 1300)
     }
@@ -386,6 +402,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         if (volChanged && sysVolStart >= 0 && ::audioMgr.isInitialized) {
             try { audioMgr.setStreamVolume(AudioManager.STREAM_MUSIC, sysVolStart, 0) } catch (_: Exception) {}
             volChanged = false
+            sysVolStart = -1
         }
     }
     private fun endHoldSpeed() { if (holdSpeedOn) { holdSpeedOn = false; mpv.applySpeed(mpv.speeds[mpv.spIdx]); h.removeCallbacks(hideBadge); badge.visibility = View.GONE } }
@@ -446,18 +463,183 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         PlayerUi.immersive(window, root)
     }
     private fun buildInfoGuide() {
+        val tabs = listOf("Inicio", "Color", "Mejoras", "Presets", "Otros", "Motor", "Gestos")
+        infoTabsRow.removeAllViews()
+        tabs.forEachIndexed { idx, label ->
+            val active = infoTab == idx
+            val chip = TextView(this).apply {
+                text = label
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTextColor(if (active) Color.BLACK else 0xFFDADADA.toInt())
+                paint.isFakeBoldText = active
+                setPadding(PlayerUi.dp(this@MainActivity, 12f), PlayerUi.dp(this@MainActivity, 6f), PlayerUi.dp(this@MainActivity, 12f), PlayerUi.dp(this@MainActivity, 6f))
+                background = PlayerUi.box(this@MainActivity, if (active) Color.WHITE else 0x1AFFFFFF, if (active) Color.WHITE else 0x2FFFFFFF, 1, 14f)
+                layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginEnd = PlayerUi.dp(this@MainActivity, 6f) }
+                setOnClickListener {
+                    infoTab = idx
+                    buildInfoGuide()
+                    infoScroll.scrollTo(0, 0)
+                }
+            }
+            infoTabsRow.addView(chip)
+        }
         infoBody.removeAllViews()
-        PlayerUi.infoSection(this, infoBody, "Barra superior · Color / HW / ⋮", "Color abre ajustes de imagen en ventana flotante arrastrable y fijable. HW / HW+ / SW cambia el decodificador con un toque. La flecha ← abre el administrador de videos.")
-        PlayerUi.infoSection(this, infoBody, "Decodificador: HW · HW+ · SW", "HW usa el chip directo del celular (la opción más rápida y fluida para HD/4K). HW+ copia cuadros a la memoria RAM (más compatible, pero más pesado en 4K). SW usa el CPU como respaldo para formatos raros.")
-        PlayerUi.infoSection(this, infoBody, "Color (Básico / Más / Tono / Luz)", "Brillo, Contraste y Gamma corren en 0 ms en GPU. Saturación (-100 a +200), Tono (-180° a +180°), Temperatura, Tinte, Vibrancia, Sombras, Luces y Negros usan shader GPU. Al salir o cambiar de video todo vuelve a Original para ver siempre el color real.")
-        PlayerUi.infoSection(this, infoBody, "Panel flotante y botón Fijar", "Arrastrá la barra superior del panel de Color/Mejoras/Presets para moverlo donde te resulte cómodo. Tocá Fijar para guardar esa posición (por separado en vertical y horizontal). Tocá Fijado para volver al centro.")
-        PlayerUi.infoSection(this, infoBody, "Mejoras", "Ultra Fluido apaga todos los shaders al instante. Nitidez clásica y CAS tienen muy bajo costo. Líneas/Anime realza dibujos. Reducir ruido (Denoise) es más pesado. Mapeo HDR y Escalado GPU (Bilineal / Mitchell / Spline / Lanczos) ajustan calidad vs fluidez.")
-        PlayerUi.infoSection(this, infoBody, "Presets", "12 perfiles prearmados fieles a su nombre (Original, Nítido Natural, Rescate Viejo, Anti-Compresión, HDR Cine, HDR Brillante, Cine Oscuro, Detalle HD+, Anime, Vívido, Piel Natural y Nocturno), además de tus presets guardados.")
-        PlayerUi.infoSection(this, infoBody, "Rescate viejo (manual)", "Pensado para videos antiguos o ≤480p. Activa desentrelazado automático, escalado Mitchell, denoise suave, CAS 20% y un leve empuje de contraste/negros/vibrancia. Como son videos chicos, casi no afecta la fluidez.")
-        PlayerUi.infoSection(this, infoBody, "Modo Directo (sin filtros)", "Manda el video decodificado directo a la pantalla sin pasar por OpenGL (igual que BSPlayer). Es la máxima fluidez posible en 4K pesado. Permite cambiar Aspecto, pero desactiva Color/Mejoras mientras está activo.")
-        PlayerUi.infoSection(this, infoBody, "Velocidad y Salto", "Cambia la velocidad (0.5x a 2.0x) activando automáticamente descarte inteligente de cuadros en velocidades altas (>1.25x). Salto alterna entre 5s y 10s (también accesible junto al candado).")
-        PlayerUi.infoSection(this, infoBody, "Aspectos", "Original, 16:9, 18:9, 21:9, 4:3, Expandir y Rellenar. Funcionan tanto en modo GPU como en Modo Directo sin costo extra de rendimiento.")
-        PlayerUi.infoSection(this, infoBody, "Gestos en pantalla", "Deslizar arriba/abajo izquierda: brillo (1%–100%). Derecha: volumen (0%–100%, se restaura al salir). Doble toque izquierda/derecha: retroceder/avanzar 5s o 10s. Mantener pulsado: 2.0x temporal.")
+        when (infoTab) {
+            0 -> {
+                PlayerUi.infoCard(this, infoBody, "Barra superior · ← · Color · HW · ⋮",
+                    "La flecha ← abre el selector de videos. El icono de barras abre Color flotante. HW / HW+ / SW cambia el decodificador al instante. ⋮ abre el menú completo con scroll.",
+                    "Siempre visible al tocar la pantalla o al iniciar un video.",
+                    "En modo bloqueado (candado) se oculta hasta desbloquear.",
+                    "Nulo (controles nativos livianos).")
+                PlayerUi.infoCard(this, infoBody, "Aspectos (nuevo orden)",
+                    "Cicla en orden: Original → 16:9 → 4:3 → Expandir → Rellenar → 18:9 → 21:9.",
+                    "Al ajustar videos verticales, panorámicos o antiguos a tu pantalla.",
+                    "Si el video ya coincide exactamente con tu proporción.",
+                    "Nulo (solo cambia escala de vista).")
+                PlayerUi.infoCard(this, infoBody, "Volumen y Brillo al abrir",
+                    "Arranca con volumen en 0% al abrir la app, abrir un video o cambiar de video. Si repetís el video (EOF), MANTIENE el volumen que elegiste. Al salir restaura el volumen original del sistema. El brillo respeta el del sistema hasta que deslizás la izquierda.",
+                    "Al cambiar de video en espacios públicos o al reproducir en bucle.",
+                    "Durante el reinicio automático por final de video (respeta tu volumen).",
+                    "Nulo.")
+                PlayerUi.infoCard(this, infoBody, "Botón Fijar y Panel flotante",
+                    "Arrastrá el panel de Color/Mejoras/Presets/Otros desde el título. Tocá Fijar para guardar su posición exacta (independiente en vertical y horizontal). Los límites respetan notch y barras para que nunca se corte.",
+                    "Al posicionar el panel lejos de rostros o subtítulos.",
+                    "No guarda color entre videos: siempre vuelve a Original.",
+                    "Nulo.")
+            }
+            1 -> {
+                PlayerUi.infoCard(this, infoBody, "Brillo",
+                    "Sube o baja la exposición general de la imagen (-100 a +100). Tocá el valor numérico para volver a 0.0.",
+                    "Videos oscuros, grabados de noche o con baja luz.",
+                    "En Modo Directo (sin filtros GPU).",
+                    "Muy bajo (0 ms en gpu-next //!PARAM).")
+                PlayerUi.infoCard(this, infoBody, "Contraste",
+                    "Separa luces y sombras (-100 a +200). Los valores arriba de +100 dan un empuje extra estilo cine.",
+                    "Videos planos, lavados o grabaciones antiguas.",
+                    "Si los negros ya se empastan o en Modo Directo.",
+                    "Muy bajo (0 ms en gpu-next //!PARAM).")
+                PlayerUi.infoCard(this, infoBody, "Saturación",
+                    "Aumenta o reduce la intensidad de todos los colores (-100 = blanco y negro, +200 = máximo).",
+                    "Clips apagados o de cámaras económicas.",
+                    "En pieles muy saturadas conviene usar Vibrancia.",
+                    "Muy bajo (0 ms en gpu-next //!PARAM).")
+                PlayerUi.infoCard(this, infoBody, "Gamma · Tono (Hue) · Vibrancia",
+                    "Gamma ilumina o profundiza medios tonos sin quemar blancos. Tono gira la rueda de color (-180° a +180°). Vibrancia potencia colores apagados protegiendo tonos piel.",
+                    "Para rescatar detalle medio o corregir tintes verdosos.",
+                    "En Modo Directo o Ultra Fluido.",
+                    "Muy bajo en gpu-next //!PARAM.")
+                PlayerUi.infoCard(this, infoBody, "Temperatura · Tinte · Sombras · Luces · Negros",
+                    "Temperatura vuelve cálida o fría la imagen. Tinte corrige verde/magenta. Sombras levanta zonas oscuras. Luces recupera cielos quemados. Negros ajusta el punto negro real.",
+                    "Corrección fina de rostros, exteriores y escenas HDR/SDR.",
+                    "Videos ya calibrados en Modo Directo.",
+                    "Muy bajo (una sola pasada GLSL).")
+            }
+            2 -> {
+                PlayerUi.infoCard(this, infoBody, "Ultra Fluido",
+                    "Apaga todos los filtros, shaders y mejoras al instante para recuperar máxima fluidez sin borrar tus ajustes.",
+                    "Videos 4K, 60fps o archivos pesados.",
+                    "Si querés ver cambios de Color.",
+                    "Máximo ahorro de GPU.")
+                PlayerUi.infoCard(this, infoBody, "Nitidez clásica · CAS",
+                    "Nitidez clásica usa un filtro de enfoque estándar. CAS (Contrast Adaptive Sharpening) realza detalle fino evitando halos en bordes.",
+                    "Videos 720p/1080p un poco blandos o escalados.",
+                    "En videos con mucho ruido digital puede resaltarlo.",
+                    "Bajo (CAS usa 4 lecturas de vecinos).")
+                PlayerUi.infoCard(this, infoBody, "Líneas / Anime · Denoise",
+                    "Líneas/Anime afila trazos y oscurece contornos para dibujos. Denoise reduce grano y ruido de compresión con filtro bilateral.",
+                    "Anime, caricaturas o clips viejos con lluvia.",
+                    "En videos 4K limpios no hace falta.",
+                    "Medio (Anime) / Alto (Denoise en 1440p+).")
+                PlayerUi.infoCard(this, infoBody, "Mapeo HDR · Escalado GPU · Dither",
+                    "Convierte 10-bit HDR a SDR (Auto / Off / Brillo / Cine). Escalado elige Bilineal, Mitchell, Spline o Lanczos. Dither agrega alta precisión contra banding.",
+                    "Películas HDR 10-bit o videos 480p ampliados.",
+                    "En 1080p nativo o con Bilineal puro.",
+                    "Bilineal mínimo; Lanczos alto.")
+            }
+            3 -> {
+                PlayerUi.infoCard(this, infoBody, "12 Presets fijos",
+                    "Original, Nítido Natural, Rescate Viejo, Anti-Compresión, HDR Cine, HDR Brillante, Cine Oscuro, Detalle HD+, Anime, Vívido, Piel Natural y Nocturno. El preset activo muestra un borde blanco grueso y fondo más oscuro.",
+                    "Para cambiar todo el aspecto en un toque.",
+                    "Al mover cualquier barra manualmente se desmarca el borde activo.",
+                    "Según el preset (Original = máximo rendimiento).")
+                PlayerUi.infoCard(this, infoBody, "Presets propios (+ Guardar / Míos)",
+                    "Guarda tus ajustes actuales en el dispositivo. En horizontal los 12 presets fijos se muestran en cuadrícula 3×4 sin scroll vertical, y podés alternar a Míos (N) con un toque.",
+                    "Cuando encontrás un look favorito para una serie o tipo de video.",
+                    "Se guardan solo de forma local en tu celular.",
+                    "Nulo.")
+                PlayerUi.infoCard(this, infoBody, "Rescate viejo (menú ⋮)",
+                    "Activa desentrelazado automático, escalado Mitchell, denoise suave, CAS 20% y empuje de contraste/negros/vibrancia para videos ≤480p o antiguos.",
+                    "Videos viejos MPEG/WMV/480p con rayas horizontales.",
+                    "No usar en Modo Directo ni en 4K.",
+                    "Bajo en resoluciones chicas.")
+            }
+            4 -> {
+                PlayerUi.infoCard(this, infoBody, "Deband (Anti-franjas)",
+                    "Aplica suavizado de degradados de 2 pasadas con grano sutil para eliminar escalones de color en cielos y sombras.",
+                    "Videos 8-bit muy comprimidos, oscuros o de redes.",
+                    "Videos con mucho grano cinematográfico o Modo Directo.",
+                    "Bajo a medio.")
+                PlayerUi.infoCard(this, infoBody, "Anti-ringing (Bordes limpios)",
+                    "Limita el sobre-disparo de Mitchell/Spline/Lanczos (0.8) para evitar halos fantasmas alrededor de bordes y subtítulos.",
+                    "Videos 480p/720p ampliados con escaladores avanzados.",
+                    "Con Bilineal puro no produce cambio visible.",
+                    "Muy bajo.")
+                PlayerUi.infoCard(this, infoBody, "Pantalla dividida (Antes / Después)",
+                    "Divide la imagen en dos con una línea blanca vertical: izquierda = video original sin filtros, derecha = todos tus ajustes aplicados en vivo.",
+                    "Al calibrar color, CAS, Denoise o presets.",
+                    "En Modo Directo o Ultra Fluido no se nota diferencia.",
+                    "Casi nulo en gpu-next //!PARAM.")
+                PlayerUi.infoCard(this, infoBody, "Sugerencia automática · Perfil automático",
+                    "Sugerencia analiza códec, resolución, FPS y bitrate y propone un ajuste en 1 toque. Perfil automático protege la fluidez apagando filtros pesados si el video es ≥1440p o >50 FPS.",
+                    "Al abrir distintos videos sin configurar a mano.",
+                    "En Modo Directo los filtros ya están desactivados.",
+                    "Mejora la fluidez en videos pesados.")
+                PlayerUi.infoCard(this, infoBody, "IA (Tiempo real vs Offline)",
+                    "En tiempo real con Vulkan / gpu-next se pueden explorar shaders ligeros como Anime4K v4, ArtCNN y FSRCNNX. IAs pesadas como Real-ESRGAN o Topaz solo corren offline en PC.",
+                    "Para saber qué tecnología es viable hoy en Android.",
+                    "El Moto G7 Power no corre difusión ni ESRGAN pesado en vivo.",
+                    "Solo informativo por ahora.")
+            }
+            5 -> {
+                PlayerUi.infoCard(this, infoBody, "Motor Vulkan + gpu-next (experimental)",
+                    "Usa vo=gpu-next, gpu-api=vulkan y gpu-context=androidvk con un shader permanente //!PARAM (fc_param.glsl). Actualiza todos los deslizadores en 0 ms vía glsl-shader-opts sin recompilar.",
+                    "Al mover barras de Color, Saturación, Tono o CAS sin tirones.",
+                    "Si en Adreno 506 aparece pantalla negra, cambiá a GL next o GL clás.",
+                    "Muy fluido y sin pausas al deslizar.")
+                PlayerUi.infoCard(this, infoBody, "GL next (OpenGL + gpu-next)",
+                    "Mismo motor moderno gpu-next y mismo shader //!PARAM sin recompilar, pero corriendo sobre OpenGL ES en vez de Vulkan.",
+                    "Si Vulkan falla o da pantalla negra en tu GPU.",
+                    "En videos 4K sin filtros puede rendir parecido a GL clás.",
+                    "Rápido y más compatible que Vulkan.")
+                PlayerUi.infoCard(this, infoBody, "GL clás. (OpenGL + gpu) y Modo Directo",
+                    "GL clás. es el motor tradicional anterior. Modo Directo envía el video decodificado directo a la pantalla (mediacodec_embed) sin OpenGL, igual que BSPlayer.",
+                    "GL clás. como respaldo seguro. Directo para máxima fluidez en 4K.",
+                    "Directo desactiva Color, Mejoras y Otros mientras está activo.",
+                    "Directo es el modo más veloz posible.")
+                PlayerUi.infoCard(this, infoBody, "Decodificador HW · HW+ · SW",
+                    "HW usa el chip directo del celular. HW+ copia cuadros a RAM (más compatible pero más pesado). SW usa CPU como último recurso.",
+                    "HW para casi todo (h264/hevc/vp9/vp8/mpeg4).",
+                    "SW si el video no abre o muestra glitches en HW.",
+                    "HW óptimo; SW muy exigente.")
+            }
+            else -> {
+                PlayerUi.infoCard(this, infoBody, "Brillo y Volumen",
+                    "Deslizá arriba/abajo en la mitad izquierda para brillo (1%–100%). En la mitad derecha para volumen (0%–100%).",
+                    "Ajustes rápidos sin abrir menús.",
+                    "No actúa mientras el candado o un panel están abiertos.",
+                    "Nulo.")
+                PlayerUi.infoCard(this, infoBody, "Doble toque · Mantener 2.0x · Salto",
+                    "Doble toque izquierda/derecha salta 5s o 10s. Mantener pulsado reproduce a 2.0x temporalmente hasta soltar. Velocidad 0.5x–2.0x en ⋮ activa descarte inteligente arriba de 1.25x.",
+                    "Para avanzar escenas rápido o ver clases/podcasts.",
+                    "Desactivado mientras el panel flotante está abierto.",
+                    "Descarte automático mantiene fluidez en 2.0x.")
+                PlayerUi.infoCard(this, infoBody, "Candado e Inmersivo Android 10",
+                    "El candado bloquea toques accidentales. El modo inmersivo oculta las barras del sistema automáticamente a los 3.2 segundos.",
+                    "Al mirar videos acostado o sosteniendo el celular.",
+                    "En pantalla Info el video se pausa hasta volver.",
+                    "Nulo.")
+            }
+        }
     }
     private fun updSkip() { btnBack.setImageDrawable(PlayerUi.skip(this, mpv.skip, false)); btnFwd.setImageDrawable(PlayerUi.skip(this, mpv.skip, true)) }
     private fun updPlay() { btnPlay.setImageDrawable(PlayerUi.play(this, paused)) }
@@ -501,7 +683,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
             "duration" -> runOnUiThread {
                 dur = value
                 if (cVis) updTimes()
-                if (inPl && !metaOk) { tvInfo.text = mpv.readMeta(); applySurfaceAspect(); metaOk = true }
+                if (inPl && !metaOk) { tvInfo.text = mpv.readMeta(); applySurfaceAspect(); if (mpv.applyAutoProfileForCurrent()) toast("Perfil automático ajustó filtros"); metaOk = true }
             }
         }
     }
