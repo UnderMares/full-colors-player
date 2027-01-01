@@ -417,6 +417,17 @@
                     android:textSize="13.5sp" />
 
                 <TextView
+                    android:id="@+id/menuOtros"
+                    android:layout_width="match_parent"
+                    android:layout_height="38dp"
+                    android:gravity="center_vertical"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
+                    android:text="Otros"
+                    android:textColor="#E5E5E5"
+                    android:textSize="13.5sp" />
+
+                <TextView
                     android:id="@+id/menuInfo"
                     android:layout_width="match_parent"
                     android:layout_height="38dp"
@@ -626,12 +637,29 @@
                 android:textSize="17sp" />
         </LinearLayout>
 
+        <HorizontalScrollView
+            android:id="@+id/infoTabsScroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:scrollbars="none"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="8dp">
+
+            <LinearLayout
+                android:id="@+id/infoTabsRow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
             android:background="#1FFFFFFF" />
 
         <ScrollView
+            android:id="@+id/infoScroll"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1">
