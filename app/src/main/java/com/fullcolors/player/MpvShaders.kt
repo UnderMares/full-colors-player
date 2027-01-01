@@ -233,8 +233,7 @@ vec4 hook() {
 
     return vec4(clamp(rgb, 0.0, 1.0), base.a);
 }
-""".trimIndent() + "
-"
+""".trimIndent() + "\n"
     }
 
     /** Classic fallback shader builder for OpenGL vo=gpu (engineMode == 2). */
