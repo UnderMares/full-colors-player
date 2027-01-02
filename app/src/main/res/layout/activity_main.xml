@@ -306,6 +306,67 @@
         android:visibility="gone" />
 
     <TextView
+        android:id="@+id/btnResetZoom"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="62dp"
+        android:layout_marginEnd="14dp"
+        android:clickable="true"
+        android:focusable="true"
+        android:fontFamily="sans-serif-medium"
+        android:paddingStart="12dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="6dp"
+        android:text="1× · Rest."
+        android:textColor="#FFFFFF"
+        android:textSize="11.5sp"
+        android:visibility="gone" />
+
+    <ImageView
+        android:id="@+id/histOverlay"
+        android:layout_width="116dp"
+        android:layout_height="64dp"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="62dp"
+        android:contentDescription="Histograma en vivo"
+        android:scaleType="fitXY"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/scrubCard"
+        android:layout_width="154dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="96dp"
+        android:background="#E6000000"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:padding="4dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/scrubThumb"
+            android:layout_width="146dp"
+            android:layout_height="82dp"
+            android:background="#0A0A0C"
+            android:contentDescription="Vista previa"
+            android:scaleType="centerCrop" />
+
+        <TextView
+            android:id="@+id/scrubTime"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:fontFamily="monospace"
+            android:text="00:00"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <TextView
         android:id="@+id/btnUnlock"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
@@ -428,6 +489,28 @@
                     android:textSize="13.5sp" />
 
                 <TextView
+                    android:id="@+id/menuOtros2"
+                    android:layout_width="match_parent"
+                    android:layout_height="38dp"
+                    android:gravity="center_vertical"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
+                    android:text="Otros 2"
+                    android:textColor="#E5E5E5"
+                    android:textSize="13.5sp" />
+
+                <TextView
+                    android:id="@+id/menuUrl"
+                    android:layout_width="match_parent"
+                    android:layout_height="38dp"
+                    android:gravity="center_vertical"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
+                    android:text="Abrir URL"
+                    android:textColor="#E5E5E5"
+                    android:textSize="13.5sp" />
+
+                <TextView
                     android:id="@+id/menuInfo"
                     android:layout_width="match_parent"
                     android:layout_height="38dp"
@@ -444,7 +527,7 @@
     <LinearLayout
         android:id="@+id/colorPanel"
         android:layout_width="match_parent"
-        android:layout_height="224dp"
+        android:layout_height="196dp"
         android:layout_gravity="bottom"
         android:clickable="true"
         android:focusable="true"
@@ -454,7 +537,7 @@
         <LinearLayout
             android:id="@+id/colorPanelHeader"
             android:layout_width="match_parent"
-            android:layout_height="30dp"
+            android:layout_height="26dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="8dp"
@@ -473,7 +556,7 @@
             <TextView
                 android:id="@+id/btnPinPanel"
                 android:layout_width="wrap_content"
-                android:layout_height="24dp"
+                android:layout_height="20dp"
                 android:layout_marginEnd="4dp"
                 android:gravity="center"
                 android:paddingStart="7dp"
@@ -485,7 +568,7 @@
             <TextView
                 android:id="@+id/btnCompare"
                 android:layout_width="wrap_content"
-                android:layout_height="30dp"
+                android:layout_height="20dp"
                 android:layout_marginEnd="6dp"
                 android:gravity="center"
                 android:paddingStart="8dp"
@@ -497,7 +580,7 @@
             <TextView
                 android:id="@+id/btnResetColor"
                 android:layout_width="wrap_content"
-                android:layout_height="30dp"
+                android:layout_height="20dp"
                 android:layout_marginEnd="4dp"
                 android:gravity="center"
                 android:paddingStart="8dp"
@@ -508,8 +591,8 @@
 
             <TextView
                 android:id="@+id/btnCloseColor"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
                 android:gravity="center"
                 android:text="×"
                 android:textColor="#FFFFFF"
@@ -524,7 +607,7 @@
         <LinearLayout
             android:id="@+id/colorTabsRow"
             android:layout_width="match_parent"
-            android:layout_height="26dp"
+            android:layout_height="22dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="4dp"
@@ -726,6 +809,23 @@
                 android:text="Seleccionar Video"
                 android:textColor="#000000"
                 android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/btnOpenUrlHome"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:paddingStart="22dp"
+                android:paddingTop="10dp"
+                android:paddingEnd="22dp"
+                android:paddingBottom="10dp"
+                android:text="Abrir URL / Streaming"
+                android:textColor="#E5E5E5"
+                android:textSize="12.5sp" />
         </LinearLayout>
     </FrameLayout>
 
