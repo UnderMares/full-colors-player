@@ -101,6 +101,23 @@
                 android:scaleType="center" />
 
             <TextView
+                android:id="@+id/btnQuality"
+                android:layout_width="wrap_content"
+                android:layout_height="26dp"
+                android:layout_marginEnd="2dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:minWidth="38dp"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp"
+                android:text="Auto"
+                android:textColor="#FFFFFF"
+                android:textSize="10.5sp"
+                android:visibility="gone" />
+
+            <TextView
                 android:id="@+id/btnDecoderQuick"
                 android:layout_width="wrap_content"
                 android:layout_height="26dp"
