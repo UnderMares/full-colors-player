@@ -647,6 +647,10 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
             set("vo", targetVo)
             set("hwdec", if (directMode) "mediacodec" else dec.mpv)
             paramLoaded = false; shLoaded = false; lastShaderSrc = null
+            set("tls-verify", "no")
+            set("ytdl", "no")
+            set("network-timeout", "15")
+            set("user-agent", "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36")
             cmd("loadfile", url.trim()); set("pause", "no")
             if (startSec > 0.5) cmd("seek", String.format(Locale.US, "%.2f", startSec), "absolute")
             applyAsp()
