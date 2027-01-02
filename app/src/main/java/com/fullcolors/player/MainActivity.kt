@@ -3,7 +3,17 @@ package com.fullcolors.player
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
+import android.app.AlertDialog
+import android.content.ContentValues
+import android.graphics.Bitmap
 import android.media.AudioManager
+import android.media.MediaMetadataRetriever
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.util.LruCache
+import java.io.File
+import java.util.concurrent.Executors
 import android.provider.Settings
 import android.content.res.Configuration
 import android.graphics.Color
@@ -45,6 +55,52 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
     private var curBotPad = -1; private var botAnim: ValueAnimator? = null
     private var holdSpeedOn = false; private var wasPlayingInfo = false; private var curBright = -1f
     private var sysVolStart = -1; private var volChanged = false
+    private lateinit var btnResetZoom: TextView
+    private lateinit var btnOpenUrlHome: TextView
+    private lateinit var scrubCard: LinearLayout
+    private lateinit var scrubThumb: ImageView
+    private lateinit var scrubTime: TextView
+    private lateinit var histOverlay: ImageView
+    private lateinit var scaleDetector: ScaleGestureDetector
+    private var curUri: Uri? = null
+    private var curIsUrl = false
+    private var histOn = false
+    private val scrubExec = Executors.newSingleThreadExecutor()
+    private val thumbCache = LruCache<Long, Bitmap>(24)
+    private var lastThumbSec = -1L
+    private var retriever: MediaMetadataRetriever? = null
+    private var retrieverUri: Uri? = null
+    private val histRun: Runnable = object : Runnable {
+        override fun run() {
+            if (!histOn || !inPl || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+            try {
+                val bmp = Bitmap.createBitmap(64, 36, Bitmap.Config.ARGB_8888)
+                PixelCopy.request(sv, bmp, { res ->
+                    if (res == PixelCopy.SUCCESS && histOn) {
+                        val chart = PlayerUi.buildHistogramBitmap(bmp)
+                        runOnUiThread {
+                            if (histOn) { histOverlay.setImageBitmap(chart); histOverlay.visibility = View.VISIBLE }
+                        }
+                    }
+                    try { bmp.recycle() } catch (_: Exception) {}
+                }, h)
+            } catch (_: Exception) {}
+            if (histOn) h.postDelayed(this, 220L)
+        }
+    }
+    private val lutPicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val u = res.data?.data ?: return@registerForActivityResult
+        try {
+            val out = File(cacheDir, "active_lut.cube")
+            contentResolver.openInputStream(u)?.use { ins -> out.outputStream().use { outs -> ins.copyTo(outs) } }
+            out.setReadable(true, false)
+            mpv.applyLut(out.absolutePath)
+            toast("LUT cargada")
+            if (drawer.isOpen() && drawer.mode == ColorDrawer.Mode.OTROS2) drawer.showMode(ColorDrawer.Mode.OTROS2, sT, sB, sR, sL)
+        } catch (_: Exception) {
+            toast("No se pudo cargar LUT")
+        }
+    }
 
     private val autoHide = Runnable { if (inPl && !locked && menuScrim.visibility != View.VISIBLE && !drawer.isOpen()) setCtrls(false) }
     private val reImmersive = Runnable { if (inPl && infoOverlay.visibility != View.VISIBLE) PlayerUi.immersive(window, root) }
@@ -106,7 +162,13 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         val fb = PlayerUi.fallbackInsets(this); sT = fb[0]; sB = fb[1]; sL = fb[2]; sR = fb[3]; curBotPad = -1; padBars(false)
         drawer.layout(sT, sB, sR, sL); h.postDelayed({ PlayerUi.immersive(window, root); applySurfaceAspect() }, 120)
     }
-    override fun onDestroy() { restoreSystemLevels(); h.removeCallbacksAndMessages(null); mpv.destroy(this); super.onDestroy() }
+    override fun onDestroy() {
+        histOn = false; h.removeCallbacks(histRun)
+        try { retriever?.release() } catch (_: Exception) {}; retriever = null
+        try { scrubExec.shutdownNow() } catch (_: Exception) {}
+        thumbCache.evictAll()
+        restoreSystemLevels(); h.removeCallbacksAndMessages(null); mpv.destroy(this); super.onDestroy()
+    }
 
     private fun <T : View> f(id: Int): T = findViewById(id)
     private fun initViews() {
@@ -120,23 +182,60 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         btnBack = f(R.id.btnBackSkip); btnPlay = f(R.id.btnPlayPause); btnFwd = f(R.id.btnForwardSkip)
         btnUnlock = f(R.id.btnUnlock); badge = f(R.id.tvBadge); menuScrim = f(R.id.menuScrim); menuScroll = f(R.id.menuScroll); menuPanel = f(R.id.menuPanel)
         infoOverlay = f(R.id.infoOverlay); infoTopBar = f(R.id.infoTopBar); infoBody = f(R.id.infoBody); infoTabsRow = f(R.id.infoTabsRow); infoScroll = f(R.id.infoScroll)
+        btnResetZoom = f(R.id.btnResetZoom); btnOpenUrlHome = f(R.id.btnOpenUrlHome)
+        scrubCard = f(R.id.scrubCard); scrubThumb = f(R.id.scrubThumb); scrubTime = f(R.id.scrubTime)
+        histOverlay = f(R.id.histOverlay)
+        btnResetZoom.background = PlayerUi.box(this, 0xCC000000.toInt(), 0x66FFFFFF, 1, 99f)
+        btnOpenUrlHome.background = PlayerUi.box(this, 0xFF0A0A0C.toInt(), 0x33FFFFFF, 1, 99f)
         btnSkipQ = f(R.id.btnSkipQuick); btnDec = f(R.id.btnDecoderQuick); mOldRescue = f(R.id.menuOldRescue); mSpd = f(R.id.menuSpeed); mSkip = f(R.id.menuSkip); mDirect = f(R.id.menuDirect)
         val btnSel: TextView = f(R.id.btnSelectVideo); val btnMenu: ImageButton = f(R.id.btnMenu); val btnColorQuick: ImageButton = f(R.id.btnColorQuick)
         btnColorQ = btnColorQuick; btnMenuRef = btnMenu
         val btnLock: ImageButton = f(R.id.btnLock); val btnRst: ImageButton = f(R.id.btnRestart)
         val btnNext: ImageButton = f(R.id.btnNext); val btnAsp: ImageButton = f(R.id.btnAspect)
-        drawer = ColorDrawer(this, mpv, f(R.id.colorPanel), f(R.id.colorPanelHeader), f(R.id.colorPanelTitle), f(R.id.colorTabsRow), f(R.id.tabBasico), f(R.id.tabMejora), f(R.id.tabPresets),
-            f(R.id.tabMas), f(R.id.btnPinPanel), f(R.id.btnCompare), f(R.id.btnResetColor), f(R.id.btnCloseColor), f(R.id.colorContentInner), ::toast, ::closeColor) {
-            if (idx in list.indices) {
-                mpv.loadFd(list[idx], pos, keepColor = true)
-                h.postDelayed({ applySurfaceAspect() }, 300)
-            }
-        }
+        drawer = ColorDrawer(
+            this, mpv, f(R.id.colorPanel), f(R.id.colorPanelHeader), f(R.id.colorPanelTitle), f(R.id.colorTabsRow),
+            f(R.id.tabBasico), f(R.id.tabMejora), f(R.id.tabPresets), f(R.id.tabMas),
+            f(R.id.btnPinPanel), f(R.id.btnCompare), f(R.id.btnResetColor), f(R.id.btnCloseColor),
+            f(R.id.colorContentInner), ::toast, ::closeColor,
+            onEngineSwitch = {
+                if (!curIsUrl && idx in list.indices) {
+                    mpv.loadFd(list[idx], pos, keepColor = true)
+                    h.postDelayed({ applySurfaceAspect() }, 300)
+                }
+            },
+            onPickLut = {
+                val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                }
+                lutPicker.launch(i)
+            },
+            onToggleHist = {
+                histOn = !histOn
+                if (histOn) {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+                        histOn = false; toast("Requiere Android 7+")
+                    } else {
+                        h.removeCallbacks(histRun); h.post(histRun)
+                    }
+                } else {
+                    h.removeCallbacks(histRun); histOverlay.visibility = View.GONE
+                }
+                histOn
+            },
+            onCaptureShot = { captureScreenshot() },
+            onQuickZoom = { z ->
+                mpv.applyZoom(z, 0f, 0f)
+                syncZoomChip()
+                toast("Zoom ${formatZoom(mpv.zoomScale())}")
+            },
+            histActive = { histOn }
+        )
 
         btnSel.background = PlayerUi.box(this, Color.WHITE, 0, 0, 8f)
         badge.background = PlayerUi.box(this, 0xCC111111.toInt(), 0x33FFFFFF, 1, 8f)
         btnUnlock.background = PlayerUi.box(this, 0xD9111111.toInt(), 0x55FFFFFF, 1, 20f)
-        menuPanel.background = PlayerUi.box(this, 0xF50B0B0B.toInt(), 0x2EFFFFFF, 1, 10f)
+        menuPanel.background = PlayerUi.box(this, 0xF8000000.toInt(), 0x26FFFFFF, 1, 10f)
         btnDec.background = PlayerUi.box(this, 0x1AFFFFFF, 0x44FFFFFF, 1, 6f)
         btnSkipQ.background = PlayerUi.box(this, 0x1AFFFFFF, 0x44FFFFFF, 1, 6f)
         PlayerUi.styleSeek(this, bar, 2f, 10f)
@@ -149,6 +248,8 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         btnAsp.setImageDrawable(PlayerUi.aspect(this)); updSkip(); updPlay(); updMenu()
 
         btnSel.setOnClickListener { openPicker() }
+        btnOpenUrlHome.setOnClickListener { promptOpenUrl() }
+        btnResetZoom.setOnClickListener { mpv.resetZoom(); syncZoomChip(); toast("Zoom 1×") }
         btnBackTop.setOnClickListener { openPicker() }
         val slop = ViewConfiguration.get(this).scaledTouchSlop.toFloat()
         var gStartX = 0f; var gStartY = 0f; var gMode = 0 // 0=none, 1=bright, 2=vol, 3=speed
@@ -172,11 +273,39 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
                 badge.text = "2.0x »"; badge.visibility = View.VISIBLE; badge.alpha = 1f
             }
         }
+        var lastPanX = 0f; var lastPanY = 0f; var wasScaling = false
+        scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                wasScaling = true; h.removeCallbacks(hold2x); h.removeCallbacks(singleTapRun)
+                return true
+            }
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                if (locked || menuScrim.visibility == View.VISIBLE || drawer.isOpen()) return false
+                val delta = (ln(detector.scaleFactor.toDouble()) / ln(2.0)).toFloat()
+                mpv.applyZoom(mpv.zoom + delta, mpv.panX, mpv.panY)
+                syncZoomChip()
+                h.removeCallbacks(hideBadge)
+                badge.text = "Zoom ${formatZoom(mpv.zoomScale())}"
+                badge.visibility = View.VISIBLE; badge.alpha = 1f
+                return true
+            }
+            override fun onScaleEnd(detector: ScaleGestureDetector) {
+                h.postDelayed(hideBadge, 700L)
+            }
+        })
         f<View>(R.id.tapOverlay).setOnTouchListener { v, ev ->
             if (!inPl) return@setOnTouchListener false
+            if (!locked && menuScrim.visibility != View.VISIBLE && !drawer.isOpen()) {
+                scaleDetector.onTouchEvent(ev)
+                if (ev.pointerCount >= 2 || scaleDetector.isInProgress) {
+                    h.removeCallbacks(hold2x); h.removeCallbacks(singleTapRun)
+                    gMode = -1
+                    return@setOnTouchListener true
+                }
+            }
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    gStartX = ev.x; gStartY = ev.y; gMode = 0
+                    gStartX = ev.x; gStartY = ev.y; lastPanX = ev.x; lastPanY = ev.y; gMode = 0; wasScaling = false
                     if (!locked && menuScrim.visibility != View.VISIBLE && !drawer.isOpen()) {
                         gMaxVol = max(1, audioMgr.getStreamMaxVolume(AudioManager.STREAM_MUSIC))
                         gStartVol = audioMgr.getStreamVolume(AudioManager.STREAM_MUSIC)
@@ -189,7 +318,21 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (locked || menuScrim.visibility == View.VISIBLE || drawer.isOpen() || gMode == 3) return@setOnTouchListener true
+                    if (locked || menuScrim.visibility == View.VISIBLE || drawer.isOpen() || gMode == 3 || wasScaling) return@setOnTouchListener true
+                    if (mpv.zoom > 0.05f && v.width > 0 && v.height > 0) {
+                        val moveDx = ev.x - lastPanX; val moveDy = ev.y - lastPanY
+                        lastPanX = ev.x; lastPanY = ev.y
+                        if (abs(ev.x - gStartX) > slop || abs(ev.y - gStartY) > slop) {
+                            h.removeCallbacks(hold2x); h.removeCallbacks(singleTapRun); gMode = -1
+                            val scale = mpv.zoomScale().toFloat().coerceAtLeast(1f)
+                            mpv.applyZoom(
+                                mpv.zoom,
+                                mpv.panX + (moveDx / v.width) / (scale * 0.5f),
+                                mpv.panY + (moveDy / v.height) / (scale * 0.5f)
+                            )
+                            return@setOnTouchListener true
+                        }
+                    }
                     val dx = ev.x - gStartX; val dy = gStartY - ev.y
                     if (gMode == 0 && abs(dy) > slop && abs(dy) > abs(dx)) {
                         h.removeCallbacks(hold2x); h.removeCallbacks(singleTapRun); lastTapMs = 0L
@@ -279,6 +422,8 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
             closeMenu()
         }
         f<TextView>(R.id.menuOtros).setOnClickListener { openColor(ColorDrawer.Mode.OTROS) }
+        f<TextView>(R.id.menuOtros2).setOnClickListener { openColor(ColorDrawer.Mode.OTROS2) }
+        f<TextView>(R.id.menuUrl).setOnClickListener { closeMenu(); promptOpenUrl() }
         f<TextView>(R.id.menuInfo).setOnClickListener { openInfo() }
         mSpd.setOnClickListener { mpv.spIdx = (mpv.spIdx + 1) % mpv.speeds.size; mpv.applySpeed(mpv.speeds[mpv.spIdx]); updMenu(); toast("Velocidad: ${PlayerUi.fmtSpeed(mpv.speeds[mpv.spIdx])}"); closeMenu() }
         mSkip.setOnClickListener { mpv.skip = if (mpv.skip == 5) 10 else 5; mpv.save(); updSkip(); updMenu(); toast("Salto: ${mpv.skip}s"); closeMenu() }
@@ -301,10 +446,19 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         tvEnd.setOnClickListener { mpv.showRem = !mpv.showRem; mpv.save(); updTimes(); resetHide() }
         bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(b: SeekBar?, p: Int, u: Boolean) {
-                if (u && dur > 0.0) { val t = (p / 1000.0) * dur; tvEl.text = PlayerUi.fmtTime(t); tvEnd.text = if (mpv.showRem) "-${PlayerUi.fmtTime(max(0.0, dur - t))}" else PlayerUi.fmtTime(dur) }
+                if (u && dur > 0.0) {
+                    val t = (p / 1000.0) * dur
+                    tvEl.text = PlayerUi.fmtTime(t)
+                    tvEnd.text = if (mpv.showRem) "-${PlayerUi.fmtTime(max(0.0, dur - t))}" else PlayerUi.fmtTime(dur)
+                    showScrubPreview(t)
+                }
             }
             override fun onStartTrackingTouch(b: SeekBar?) { seeking = true; h.removeCallbacks(loopRun); h.removeCallbacks(autoHide) }
-            override fun onStopTrackingTouch(b: SeekBar?) { if (dur > 0.0 && b != null) { pos = (b.progress / 1000.0) * dur; mpv.cmd("seek", String.format(Locale.US, "%.2f", pos), "absolute") }; seeking = false; resetHide() }
+            override fun onStopTrackingTouch(b: SeekBar?) {
+                scrubCard.visibility = View.GONE
+                if (dur > 0.0 && b != null) { pos = (b.progress / 1000.0) * dur; mpv.cmd("seek", String.format(Locale.US, "%.2f", pos), "absolute") }
+                seeking = false; resetHide()
+            }
         })
     }
 
@@ -391,6 +545,8 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         } catch (_: Exception) {}
     }
     private fun load(u: Uri) {
+        curUri = u; curIsUrl = false; lastThumbSec = -1L; thumbCache.evictAll()
+        scrubCard.visibility = View.GONE; btnResetZoom.visibility = View.GONE
         h.removeCallbacks(loopRun); tvTitle.text = mpv.queryTitle(u); tvInfo.text = "Cargando..."; pos = 0.0; dur = 0.0; lastSec = -1; metaOk = false; bar.progress = 0; updTimes()
         setZeroVolume()
         if (!mpv.loadFd(u)) { toast("No se pudo abrir el video"); return }
@@ -406,7 +562,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         }
     }
     private fun endHoldSpeed() { if (holdSpeedOn) { holdSpeedOn = false; mpv.applySpeed(mpv.speeds[mpv.spIdx]); h.removeCallbacks(hideBadge); badge.visibility = View.GONE } }
-    private fun exitHome() { endHoldSpeed(); restoreSystemLevels(); mpv.resetSessionColor(); inPl = false; locked = false; btnUnlock.visibility = View.GONE; closeMenu(); closeColor(); h.removeCallbacks(loopRun); h.removeCallbacks(reImmersive); h.removeCallbacks(autoHide); h.removeCallbacks(metaRun); mpv.cmd("stop"); ctrls.visibility = View.GONE; home.visibility = View.VISIBLE; PlayerUi.immersive(window, root) }
+    private fun exitHome() { histOn = false; h.removeCallbacks(histRun); histOverlay.visibility = View.GONE; scrubCard.visibility = View.GONE; btnResetZoom.visibility = View.GONE; endHoldSpeed(); restoreSystemLevels(); mpv.resetSessionColor(); inPl = false; locked = false; btnUnlock.visibility = View.GONE; closeMenu(); closeColor(); h.removeCallbacks(loopRun); h.removeCallbacks(reImmersive); h.removeCallbacks(autoHide); h.removeCallbacks(metaRun); mpv.cmd("stop"); ctrls.visibility = View.GONE; home.visibility = View.VISIBLE; PlayerUi.immersive(window, root) }
     private fun setCtrls(s: Boolean, sc: Boolean = false) { cVis = s; h.removeCallbacks(autoHide); if (s) { lastSec = -1; updTimes(); botBar.visibility = if (drawer.isOpen()) View.GONE else View.VISIBLE; ctrls.visibility = View.VISIBLE; ctrls.animate().alpha(1f).setDuration(180).start(); if (sc) resetHide() } else ctrls.animate().alpha(0f).setDuration(200).withEndAction { if (!cVis) ctrls.visibility = View.INVISIBLE }.start() }
     private fun openColor(m: ColorDrawer.Mode) { if (mpv.directMode) { closeMenu(); toast("Desactivá Directo en ⋮ para usar filtros"); return }; closeMenu(); drawer.showMode(m, sT, sB, sR, sL); botBar.visibility = View.GONE; h.removeCallbacks(autoHide) }
     private fun resetHide() { h.removeCallbacks(autoHide); if (inPl && cVis && !locked && menuScrim.visibility != View.VISIBLE && !drawer.isOpen()) h.postDelayed(autoHide, 2500L) }
@@ -575,12 +731,12 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
             }
             4 -> {
                 PlayerUi.infoCard(this, infoBody, "Deband (Anti-franjas)",
-                    "Aplica suavizado de degradados de 2 pasadas con grano sutil para eliminar escalones de color en cielos y sombras.",
+                    "Aplica suavizado de degradados de 3 pasadas (threshold 64, range 20, grain 24) para limpiar franjas en cielos y sombras.",
                     "Videos 8-bit muy comprimidos, oscuros o de redes.",
                     "Videos con mucho grano cinematográfico o Modo Directo.",
                     "Bajo a medio.")
                 PlayerUi.infoCard(this, infoBody, "Anti-ringing (Bordes limpios)",
-                    "Limita el sobre-disparo de Mitchell/Spline/Lanczos (0.8) para evitar halos fantasmas alrededor de bordes y subtítulos.",
+                    "Limita el sobre-disparo de Mitchell/Spline/Lanczos (0.85) para evitar halos fantasmas alrededor de bordes y subtítulos.",
                     "Videos 480p/720p ampliados con escaladores avanzados.",
                     "Con Bilineal puro no produce cambio visible.",
                     "Muy bajo.")
@@ -588,7 +744,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
                     "Divide la imagen en dos con una línea blanca vertical: izquierda = video original sin filtros, derecha = todos tus ajustes aplicados en vivo.",
                     "Al calibrar color, CAS, Denoise o presets.",
                     "En Modo Directo o Ultra Fluido no se nota diferencia.",
-                    "Casi nulo en gpu-next //!PARAM.")
+                    "Funciona directo en GL clás. y gpu-next.")
                 PlayerUi.infoCard(this, infoBody, "Sugerencia automática · Perfil automático",
                     "Sugerencia analiza códec, resolución, FPS y bitrate y propone un ajuste en 1 toque. Perfil automático protege la fluidez apagando filtros pesados si el video es ≥1440p o >50 FPS.",
                     "Al abrir distintos videos sin configurar a mano.",
@@ -612,7 +768,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
                     "En videos 4K sin filtros puede rendir parecido a GL clás.",
                     "Rápido y más compatible que Vulkan.")
                 PlayerUi.infoCard(this, infoBody, "GL clás. (OpenGL + gpu) y Modo Directo",
-                    "GL clás. es el motor tradicional anterior. Modo Directo envía el video decodificado directo a la pantalla (mediacodec_embed) sin OpenGL, igual que BSPlayer.",
+                    "GL clás. es el motor por defecto seguro: mueve brillo/contraste/gamma/sat/tono en 0 ms al deslizar y compila el shader GLSL al soltar. Directo omite OpenGL para máxima fluidez.",
                     "GL clás. como respaldo seguro. Directo para máxima fluidez en 4K.",
                     "Directo desactiva Color, Mejoras y Otros mientras está activo.",
                     "Directo es el modo más veloz posible.")
@@ -650,6 +806,129 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         if (d > 0.0) bar.progress = ((p / d) * 1000.0).roundToInt().coerceIn(0, 1000)
     }
     private fun toast(t: String) { h.removeCallbacks(hideBadge); badge.text = t; badge.visibility = View.VISIBLE; badge.alpha = 1f; h.postDelayed(hideBadge, 1200L) }
+
+    private fun formatZoom(scale: Double): String = when {
+        scale >= 100.0 -> "${scale.roundToInt()}×"
+        scale >= 10.0 -> String.format(Locale.US, "%.0f×", scale)
+        else -> String.format(Locale.US, "%.1f×", scale)
+    }
+
+    private fun syncZoomChip() {
+        if (mpv.zoom > 0.05f) {
+            btnResetZoom.text = "${formatZoom(mpv.zoomScale())} · Rest."
+            btnResetZoom.visibility = View.VISIBLE
+        } else {
+            btnResetZoom.visibility = View.GONE
+        }
+    }
+
+    private fun showScrubPreview(sec: Double) {
+        scrubTime.text = PlayerUi.fmtTime(sec)
+        scrubCard.visibility = View.VISIBLE
+        val u = curUri
+        if (curIsUrl || u == null) return
+        val bucket = (sec.toLong() / 2L) * 2L
+        if (bucket == lastThumbSec) return
+        lastThumbSec = bucket
+        val cached = thumbCache.get(bucket)
+        if (cached != null) {
+            scrubThumb.setImageBitmap(cached)
+            return
+        }
+        val targetUs = bucket * 1_000_000L
+        scrubExec.execute {
+            try {
+                if (retriever == null || retrieverUri != u) {
+                    try { retriever?.release() } catch (_: Exception) {}
+                    val r = MediaMetadataRetriever()
+                    r.setDataSource(this, u)
+                    retriever = r; retrieverUri = u
+                }
+                val bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                    retriever?.getScaledFrameAtTime(targetUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 160, 90)
+                } else {
+                    retriever?.getFrameAtTime(targetUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                }
+                if (bmp != null) {
+                    thumbCache.put(bucket, bmp)
+                    runOnUiThread {
+                        if (seeking && lastThumbSec == bucket) scrubThumb.setImageBitmap(bmp)
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun promptOpenUrl() {
+        val input = EditText(this).apply {
+            hint = "https://... (mp4, mkv, m3u8)"
+            setSingleLine(true)
+            setTextColor(Color.WHITE)
+            setHintTextColor(0xFF888888.toInt())
+        }
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Abrir URL / Streaming")
+            .setView(input)
+            .setPositiveButton("Reproducir") { _, _ ->
+                val url = input.text?.toString()?.trim().orEmpty()
+                if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("rtsp://") || url.startsWith("rtmp://")) {
+                    curUri = null; curIsUrl = true; lastThumbSec = -1L; thumbCache.evictAll()
+                    inPl = true; locked = false; btnUnlock.visibility = View.GONE
+                    home.visibility = View.GONE; ctrls.visibility = View.VISIBLE
+                    tvTitle.text = url.substringAfterLast('/').substringBefore('?').ifBlank { "Streaming" }
+                    tvInfo.text = "Conectando stream..."
+                    pos = 0.0; dur = 0.0; lastSec = -1; metaOk = false; bar.progress = 0; updTimes()
+                    setZeroVolume()
+                    PlayerUi.immersive(window, root); setCtrls(true, true)
+                    if (!mpv.loadUrl(url)) toast("No se pudo abrir la URL")
+                    else { h.removeCallbacks(metaRun); h.postDelayed(metaRun, 900); h.postDelayed(metaRun, 2200) }
+                } else {
+                    toast("URL inválida (usá http/https)")
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun captureScreenshot() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || sv.width <= 0 || sv.height <= 0) {
+            toast("Captura no disponible"); return
+        }
+        val bmp = Bitmap.createBitmap(sv.width, sv.height, Bitmap.Config.ARGB_8888)
+        try {
+            PixelCopy.request(sv, bmp, { res ->
+                if (res != PixelCopy.SUCCESS) {
+                    try { bmp.recycle() } catch (_: Exception) {}
+                    runOnUiThread { toast("No se pudo capturar") }
+                    return@request
+                }
+                scrubExec.execute {
+                    var ok = false
+                    try {
+                        val name = "FullColors_${System.currentTimeMillis()}.jpg"
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            val cv = ContentValues().apply {
+                                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/FullColors")
+                            }
+                            val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
+                            if (uri != null) {
+                                contentResolver.openOutputStream(uri)?.use { out ->
+                                    ok = bmp.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                                }
+                            }
+                        }
+                    } catch (_: Exception) {}
+                    try { bmp.recycle() } catch (_: Exception) {}
+                    runOnUiThread { toast(if (ok) "Foto guardada en Pictures/FullColors" else "Error al guardar foto") }
+                }
+            }, h)
+        } catch (_: Exception) {
+            try { bmp.recycle() } catch (_: Exception) {}
+            toast("Error al capturar")
+        }
+    }
 
     override fun surfaceCreated(hd: SurfaceHolder) { svOk = true; if (mpv.ready) try { MPVLib.attachSurface(hd.surface); pending?.let { pending = null; load(it) } } catch (_: Exception) {} }
     override fun surfaceChanged(hd: SurfaceHolder, f: Int, w: Int, ht: Int) { mpv.set("android-surface-size", "${w}x${ht}") }

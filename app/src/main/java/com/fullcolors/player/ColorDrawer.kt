@@ -30,9 +30,14 @@ class ColorDrawer(
     private val body: LinearLayout,
     private val onToast: (String) -> Unit,
     private val onClose: () -> Unit,
-    private val onEngineSwitch: () -> Unit = {}
+    private val onEngineSwitch: () -> Unit = {},
+    private val onPickLut: () -> Unit = {},
+    private val onToggleHist: () -> Boolean = { false },
+    private val onCaptureShot: () -> Unit = {},
+    private val onQuickZoom: (Float) -> Unit = {},
+    private val histActive: () -> Boolean = { false }
 ) {
-    enum class Mode { COLOR, ENHANCE, PRESETS, OTROS }
+    enum class Mode { COLOR, ENHANCE, PRESETS, OTROS, OTROS2 }
     var mode = Mode.COLOR
         private set
     private var sub = 0
@@ -123,8 +128,8 @@ class ColorDrawer(
 
     private fun setPanelAlpha(dragging: Boolean) {
         val land = act.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val fill = if (dragging) 0x22000000 else 0x82000000.toInt()
-        val stroke = if (dragging) 0x1AFFFFFF else 0x2EFFFFFF
+        val fill = if (dragging) 0x1A000000 else 0x42000000
+        val stroke = if (dragging) 0x16FFFFFF else 0x24FFFFFF
         panel.background = PlayerUi.panelGlass(act, fill, stroke, land)
     }
 
@@ -189,7 +194,15 @@ class ColorDrawer(
                 style(t1, "Imagen", sub == 0)
                 style(t2, "Auto", sub == 1)
                 style(t3, "Motor", sub == 2)
-                style(t4, "IA", sub == 3)
+                t4.visibility = View.GONE
+            }
+            Mode.OTROS2 -> {
+                titleTv.text = "Otros 2"
+                tabsRow.visibility = View.VISIBLE
+                style(t1, "Acción", sub == 0)
+                style(t2, "Color+", sub == 1)
+                style(t3, "LUT", sub == 2)
+                style(t4, "Video", sub == 3)
             }
         }
     }
@@ -199,14 +212,14 @@ class ColorDrawer(
         val land = act.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val lp = panel.layoutParams as FrameLayout.LayoutParams
         if (land) {
-            lp.width = PlayerUi.dp(act, 356f)
-            lp.height = PlayerUi.dp(act, if (mode == Mode.OTROS) 232f else 210f)
+            lp.width = PlayerUi.dp(act, 384f)
+            lp.height = PlayerUi.dp(act, 196f)
             lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            lp.setMargins(sL + PlayerUi.dp(act, 6f), 0, sR + PlayerUi.dp(act, 6f), sB + PlayerUi.dp(act, 6f))
+            lp.setMargins(sL + PlayerUi.dp(act, 6f), 0, sR + PlayerUi.dp(act, 6f), sB + PlayerUi.dp(act, 4f))
             panel.setPadding(0, 0, 0, 0)
         } else {
             lp.width = -1
-            lp.height = PlayerUi.dp(act, if (mode == Mode.OTROS) 268f else 224f)
+            lp.height = PlayerUi.dp(act, if (mode == Mode.OTROS || mode == Mode.OTROS2) 238f else 216f)
             lp.gravity = Gravity.BOTTOM
             lp.setMargins(PlayerUi.dp(act, 6f), 0, PlayerUi.dp(act, 6f), sB + PlayerUi.dp(act, 4f))
             panel.setPadding(0, 0, 0, 0)
@@ -286,37 +299,43 @@ class ColorDrawer(
             }
             Mode.PRESETS -> renderPresets(land)
             Mode.OTROS -> renderOtros(land)
+            Mode.OTROS2 -> renderOtros2(land)
         }
     }
 
     private fun renderOtros(compact: Boolean) {
         when (sub) {
             0 -> {
-                PlayerUi.toggleNote(act, body, "Deband (Anti-franjas)", "nuevo", mpv.deband) {
+                val row1 = LinearLayout(act).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = PlayerUi.dp(act, 5f) }
+                }
+                val bDb = PlayerUi.compactToggle(act, "Deband (franjas)", mpv.deband) {
                     mpv.applyDeband(it)
-                    onToast(if (it) "Deband activo" else "Deband off")
+                    onToast(if (it) "Deband fuerte activo" else "Deband off")
                 }
-                PlayerUi.noteCard(
-                    act, body, null,
-                    "Suaviza las líneas o escalones de color en cielos, fondos oscuros y videos muy comprimidos (8-bit, redes o streaming). Aplica deband de 2 pasadas con grano sutil para que el degradado se vea limpio. En videos de muy baja nitidez puede ablandar apenas el detalle fino.",
-                    compact
-                )
-                PlayerUi.toggleNote(act, body, "Anti-ringing (Bordes limpios)", "nuevo", mpv.antiRing) {
+                (bDb.layoutParams as LinearLayout.LayoutParams).marginEnd = PlayerUi.dp(act, 5f)
+                val bAr = PlayerUi.compactToggle(act, "Anti-ringing", mpv.antiRing) {
                     mpv.applyAntiRing(it)
-                    onToast(if (it) "Anti-ringing activo" else "Anti-ringing off")
+                    onToast(if (it) "Anti-ringing 0.85 activo" else "Anti-ringing off")
                 }
-                PlayerUi.noteCard(
-                    act, body, null,
-                    "Reduce los halos blancos o fantasmas alrededor de bordes, textos y siluetas cuando escalás un video 480p/720p a pantalla completa con Mitchell, Spline o Lanczos. Con Bilineal puro casi no se nota. Costo GPU muy bajo.",
-                    compact
-                )
-                PlayerUi.toggleNote(act, body, "Pantalla dividida (Antes / Después)", "en vivo", mpv.splitCmp) {
+                row1.addView(bDb); row1.addView(bAr)
+                body.addView(row1)
+
+                val row2 = LinearLayout(act).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = PlayerUi.dp(act, 5f) }
+                }
+                val bSp = PlayerUi.compactToggle(act, "Antes / Después", mpv.splitCmp) {
                     mpv.applySplit(it)
-                    onToast(if (it) "Antes (izq) | Después (der)" else "Pantalla completa")
+                    onToast(if (it) "Izq: Original | Der: Ajustado" else "Pantalla completa")
                 }
+                row2.addView(bSp)
+                body.addView(row2)
+
                 PlayerUi.noteCard(
                     act, body, null,
-                    "Divide la imagen al medio con una línea blanca vertical: la mitad izquierda muestra el video original sin ajustes y la derecha muestra exactamente cómo quedan todos tus filtros, color, CAS, anime y denoise en tiempo real. Solo dura durante esta sesión.",
+                    "Deband usa 3 pasadas para limpiar franjas en cielos/oscuros. Anti-ringing funciona con Mitch/Spline/Lanczos. Antes/Después ahora funciona directo en GL clás. (la IA informativa pasó a Info).",
                     compact
                 )
             }
@@ -325,8 +344,8 @@ class ColorDrawer(
                 val hintRow = LinearLayout(act).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(PlayerUi.dp(act, 8f), PlayerUi.dp(act, 6f), PlayerUi.dp(act, 8f), PlayerUi.dp(act, 6f))
-                    background = PlayerUi.box(act, 0x22FFFFFF, 0x33FFFFFF, 1, 6f)
+                    setPadding(PlayerUi.dp(act, 8f), PlayerUi.dp(act, 5f), PlayerUi.dp(act, 8f), PlayerUi.dp(act, 5f))
+                    background = PlayerUi.box(act, 0x38000000, 0x2EFFFFFF, 1, 6f)
                     layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = PlayerUi.dp(act, 5f) }
                 }
                 val txtWrap = LinearLayout(act).apply {
@@ -334,68 +353,198 @@ class ColorDrawer(
                     layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
                 }
                 txtWrap.addView(TextView(act).apply {
-                    text = hint.label; setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f); paint.isFakeBoldText = true
+                    text = hint.label; setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f); paint.isFakeBoldText = true
                 })
                 txtWrap.addView(TextView(act).apply {
-                    text = hint.tip; setTextColor(0xFFCFCFCF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                    text = hint.tip; setTextColor(0xFFDCDCDC.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.2f)
                 })
-                val applyBtn = TextView(act).apply {
-                    text = "Aplicar"; gravity = Gravity.CENTER; setTextColor(Color.BLACK)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f); paint.isFakeBoldText = true
-                    background = PlayerUi.box(act, Color.WHITE, 0, 0, 5f)
-                    setPadding(PlayerUi.dp(act, 10f), PlayerUi.dp(act, 5f), PlayerUi.dp(act, 10f), PlayerUi.dp(act, 5f))
-                    setOnClickListener {
-                        hint.apply()
-                        syncCompareBtn()
-                        onToast("Aplicado: ${hint.label}")
-                    }
+                val applyBtn = PlayerUi.compactBtn(act, "Aplicar", true) {
+                    hint.apply()
+                    syncCompareBtn()
+                    onToast("Aplicado: ${hint.label}")
                 }
                 hintRow.addView(txtWrap); hintRow.addView(applyBtn)
                 body.addView(hintRow)
-                PlayerUi.noteCard(
-                    act, body, null,
-                    "Analiza el códec, resolución, FPS, bitrate y profundidad de bits del video actual (AV1, 4K, 10-bit HDR, antiguo ≤480p o comprimido) y sugiere una configuración rápida. Al tocar Aplicar ajusta los filtros de forma segura sin guardar basura entre videos.",
-                    compact
-                )
                 PlayerUi.toggleNote(act, body, "Perfil automático (Res. / FPS)", "protege fluidez", mpv.autoProfile) {
                     mpv.applyAutoProfile(it)
                     onToast(if (it) "Perfil automático activo" else "Perfil automático off")
                 }
                 PlayerUi.noteCard(
                     act, body, null,
-                    "Cuando detecta un video exigente (≥1440p, 4K o más de 50 FPS), apaga automáticamente filtros pesados como Denoise, Deband y escaladores costosos para evitar caídas de cuadros o tirones en tu Moto G7 Power.",
+                    "Aplica tu regla guardada en Otros 2 o desactiva filtros pesados en ≥1440p / 50+ FPS.",
                     compact
                 )
             }
-            2 -> {
+            else -> {
                 PlayerUi.chipRow(
-                    act, body, "Motor de video", "experimental",
+                    act, body, "Motor de video", "default seguro: GL clás.",
                     listOf("Vulkan", "GL next", "GL clás."), mpv.engineMode
                 ) {
                     if (it != mpv.engineMode) {
                         mpv.applyEngineMode(it)
-                        val lbl = when (it) { 0 -> "Vulkan + gpu-next"; 1 -> "OpenGL + gpu-next"; else -> "OpenGL clásico" }
+                        val lbl = when (it) { 0 -> "Vulkan (exp.)"; 1 -> "GL next (exp.)"; else -> "GL clás. (0 ms)" }
                         onToast("Motor: $lbl")
                         onEngineSwitch()
                     }
                 }
                 PlayerUi.noteCard(
-                    act, body, "Cómo funciona Vulkan / //!PARAM",
-                    "Vulkan y GL next usan vo=gpu-next con un shader permanente (fc_param.glsl). Todos los deslizadores de Color, CAS, Anime, Denoise y Pantalla Dividida se actualizan en 0 ms vía glsl-shader-opts sin recompilar shaders ni congelar el video. Si en tu Adreno 506 Vulkan muestra pantalla negra o fallos visuales, cambiá al instante a GL next (mantiene 0 ms sin recompilar) o GL clás. (motor anterior).",
+                    act, body, "GL clás. recomendado en Moto G7 Power",
+                    "Actualiza Brillo/Contraste/Gamma/Sat/Tono en 0 ms mientras deslizás y compila el shader GLSL exacto solo al soltar. Vulkan/GL next quedan como prueba opcional.",
+                    compact
+                )
+            }
+        }
+    }
+
+    private fun renderOtros2(compact: Boolean) {
+        when (sub) {
+            0 -> {
+                val r1 = LinearLayout(act).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = PlayerUi.dp(act, 6f) }
+                }
+                val bPrev = PlayerUi.compactBtn(act, "◀ Cuadro") {
+                    mpv.cmd("frame-back-step")
+                    onToast("Cuadro anterior")
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = PlayerUi.dp(act, 4f) }
+                }
+                val bNext = PlayerUi.compactBtn(act, "Cuadro ▶") {
+                    mpv.cmd("frame-step")
+                    onToast("Cuadro siguiente")
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = PlayerUi.dp(act, 4f) }
+                }
+                val bShot = PlayerUi.compactBtn(act, "Capturar foto") {
+                    onCaptureShot()
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1.25f)
+                }
+                r1.addView(bPrev); r1.addView(bNext); r1.addView(bShot)
+                body.addView(r1)
+
+                val r2 = LinearLayout(act).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = PlayerUi.dp(act, 6f) }
+                }
+                val bAuto = PlayerUi.compactToggle(act, "Perfil auto", mpv.autoProfile) {
+                    mpv.applyAutoProfile(it)
+                    onToast(if (it) "Perfil auto activo" else "Perfil auto off")
+                }
+                (bAuto.layoutParams as LinearLayout.LayoutParams).marginEnd = PlayerUi.dp(act, 5f)
+                val bRule = PlayerUi.compactBtn(act, "Guardar regla (${mpv.videoCategory().uppercase(Locale.US)})") {
+                    val cat = mpv.saveAutoRule()
+                    onToast("Regla guardada para $cat")
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1.25f)
+                }
+                r2.addView(bAuto); r2.addView(bRule)
+                body.addView(r2)
+
+                PlayerUi.noteCard(
+                    act, body, null,
+                    "Foto guarda en Pictures/FullColors/. La regla recuerda tus ajustes actuales según tipo de video (HDR/HEAVY/LOW/HD).",
+                    compact
+                )
+            }
+            1 -> {
+                PlayerUi.sliderF(act, body, "Balance Rojo (R)", mpv.balR, -50f, 50f, "", ::setPanelAlpha, ::commitColor) {
+                    markManual(); mpv.balR = it; mpv.applyColorOnly(false)
+                }
+                PlayerUi.sliderF(act, body, "Balance Verde (G)", mpv.balG, -50f, 50f, "", ::setPanelAlpha, ::commitColor) {
+                    markManual(); mpv.balG = it; mpv.applyColorOnly(false)
+                }
+                PlayerUi.sliderF(act, body, "Balance Azul (B)", mpv.balB, -50f, 50f, "", ::setPanelAlpha, ::commitColor) {
+                    markManual(); mpv.balB = it; mpv.applyColorOnly(false)
+                }
+            }
+            2 -> {
+                val r1 = LinearLayout(act).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = PlayerUi.dp(act, 6f) }
+                }
+                val bLut = PlayerUi.compactBtn(act, "Cargar LUT .cube", !mpv.lutPath.isNullOrBlank()) {
+                    onPickLut()
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1.3f).apply { marginEnd = PlayerUi.dp(act, 5f) }
+                }
+                val bClrLut = PlayerUi.compactBtn(act, "Quitar LUT") {
+                    mpv.applyLut(null)
+                    render()
+                    onToast("LUT quitada")
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 0.9f)
+                }
+                r1.addView(bLut); r1.addView(bClrLut)
+                body.addView(r1)
+
+                val r2 = LinearLayout(act).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = PlayerUi.dp(act, 5f) }
+                }
+                val bHist = PlayerUi.compactToggle(act, "Histograma", histActive()) {
+                    val on = onToggleHist()
+                    onToast(if (on) "Histograma en vivo" else "Histograma off")
+                }
+                (bHist.layoutParams as LinearLayout.LayoutParams).marginEnd = PlayerUi.dp(act, 5f)
+                val bCurve = PlayerUi.compactToggle(act, "Curva cine S", mpv.sCurve) {
+                    markManual(); mpv.applySCurve(it)
+                    onToast(if (it) "Curva S activa" else "Curva S off")
+                }
+                r2.addView(bHist); r2.addView(bCurve)
+                body.addView(r2)
+
+                PlayerUi.noteCard(
+                    act, body, null,
+                    "Cargá tablas de color .cube de cine o activá el histograma RGB + luminancia (5 Hz) y Curva S de contraste suave.",
                     compact
                 )
             }
             else -> {
-                PlayerUi.noteCard(
-                    act, body, "IA en tiempo real (Vulkan / gpu-next)",
-                    "Con el motor experimental vo=gpu-next ya queda preparada la base para cargar shaders neuronales livianos en tiempo real en el futuro: Anime4K v4 (para anime y dibujo), ArtCNN y FSRCNNX (escalado HD nítido desde 480p/720p). En celulares gama media los modelos livianos S/M corren mejor que los pesados.",
-                    compact
-                )
-                PlayerUi.noteCard(
-                    act, body, "IA pesada offline (en PC / nube)",
-                    "Modelos de restauración total como Real-ESRGAN, SwinIR o Topaz Video AI no corren en tiempo real en un Snapdragon 632 (requieren GPU de escritorio). Sirven para re-procesar un archivo antes de pasarlo al celular si buscás reconstrucción extrema de caras y texturas.",
-                    compact
-                )
+                PlayerUi.chipRow(
+                    act, body, "Macrobloques (Deblock)", "suaviza compresión",
+                    listOf("Off", "Suave", "Fuerte"), mpv.deblock
+                ) {
+                    markManual(); mpv.applyDeblock(it)
+                    onToast("Deblock: ${listOf("Off", "Suave", "Fuerte")[it]}")
+                }
+                val rInt = LinearLayout(act).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                        topMargin = PlayerUi.dp(act, 4f); bottomMargin = PlayerUi.dp(act, 5f)
+                    }
+                }
+                val bInterp = PlayerUi.compactToggle(act, "Interpolación (pesado)", mpv.interp) {
+                    mpv.applyInterp(it)
+                    onToast(if (it) "Interpolación activa (exigente)" else "Interpolación off")
+                }
+                rInt.addView(bInterp)
+                body.addView(rInt)
+
+                val lblZ = TextView(act).apply {
+                    text = "Zoom rápido (pellizcá en el video para 1×..1448×)"
+                    setTextColor(0xFFDCDCDC.toInt())
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.2f)
+                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = PlayerUi.dp(act, 3f) }
+                }
+                body.addView(lblZ)
+                val rZ = LinearLayout(act).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(-1, -2)
+                }
+                val zOpts = listOf("1×" to 0f, "2×" to 1f, "5×" to 2.32f, "10×" to 3.32f, "100×" to 6.64f, "1200×" to 10.23f)
+                zOpts.forEachIndexed { idx, (lbl, zv) ->
+                    val b = PlayerUi.compactBtn(act, lbl, kotlin.math.abs(mpv.zoom - zv) < 0.25f) {
+                        onQuickZoom(zv)
+                        render()
+                    }.apply {
+                        layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
+                            if (idx < zOpts.lastIndex) marginEnd = PlayerUi.dp(act, 3f)
+                        }
+                    }
+                    rZ.addView(b)
+                }
+                body.addView(rZ)
             }
         }
     }

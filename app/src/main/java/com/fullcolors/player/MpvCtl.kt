@@ -39,6 +39,17 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
     private var lastHp: Boolean? = null
     private var lastDb: Boolean? = null
     private var lastAr: Boolean? = null
+    private var lastInterp: Boolean? = null
+    private var lastBr = Float.NaN
+    private var lastCo = Float.NaN
+    private var lastGa = Float.NaN
+    private var lastSa = Float.NaN
+    private var lastHu = Float.NaN
+    private var lastSh = -1
+    private var lastSpd = Double.NaN
+    private var lastZoom = Float.NaN
+    private var lastPanX = Float.NaN
+    private var lastPanY = Float.NaN
     private val shRun = Runnable { pushShaderNow() }
 
     var ready = false
@@ -46,8 +57,8 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
     var showRem = prefs.getBoolean("rem", false)
     var dec = Dec.entries.firstOrNull { it.mpv == prefs.getString("hwdec_v2", Dec.HW.mpv) } ?: Dec.HW
     var directMode = prefs.getBoolean("direct_mode", false)
-    // 0 = Vulkan + gpu-next (experimental default), 1 = OpenGL + gpu-next, 2 = OpenGL + gpu (classic)
-    var engineMode = prefs.getInt("engine_mode", 0).coerceIn(0, 2)
+    // 0 = Vulkan + gpu-next (experimental), 1 = OpenGL + gpu-next, 2 = OpenGL + gpu (classic safe default)
+    var engineMode = prefs.getInt("engine_mode_v2", 2).coerceIn(0, 2)
     var deband = prefs.getBoolean("deband", false)
     var antiRing = prefs.getBoolean("antiring", false)
     var autoProfile = prefs.getBoolean("auto_profile", false)
@@ -59,6 +70,12 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
     val speeds = doubleArrayOf(0.5, 0.75, 1.0, 1.25, 1.5, 2.0)
     var spIdx = 2
     var cmpOrig = false
+    var balR = 0f; var balG = 0f; var balB = 0f
+    var sCurve = false
+    var deblock = 0
+    var interp = false
+    var lutPath: String? = null
+    var zoom = 0f; var panX = 0f; var panY = 0f
 
     // Session-only color & enhancements: always start neutral (Original) on every video!
     var br = 0f; var co = 0f; var sa = 0f; var ga = 0f; var hu = 0f
@@ -72,7 +89,7 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
     fun save() = prefs.edit()
         .putInt("skip", skip).putBoolean("rem", showRem)
         .putString("hwdec_v2", dec.mpv).putBoolean("direct_mode", directMode)
-        .putInt("engine_mode", engineMode)
+        .putInt("engine_mode_v2", engineMode)
         .putBoolean("deband", deband).putBoolean("antiring", antiRing)
         .putBoolean("auto_profile", autoProfile)
         .apply()
@@ -104,8 +121,8 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
                 "af" to "scaletempo",
                 "vd-lavc-fast" to "yes", "vd-lavc-dr" to "yes", "vd-lavc-threads" to "6",
                 "vd-lavc-skiploopfilter" to "nonref", "audio-buffer" to "0.25",
-                "demuxer-max-bytes" to "28MiB", "demuxer-max-back-bytes" to "8MiB",
-                "demuxer-readahead-secs" to "3",
+                "demuxer-max-bytes" to "20MiB", "demuxer-max-back-bytes" to "6MiB",
+                "demuxer-readahead-secs" to "2",
                 "keep-open" to "yes", "sub-auto" to "fuzzy"
             ).forEach { MPVLib.setOptionString(it.key, it.value) }
             MPVLib.init(); MPVLib.addObserver(obs)
@@ -126,6 +143,27 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
     private fun setNum(k: String, v: Float) = set(k, String.format(Locale.US, "%.2f", v))
     fun cmd(vararg a: String) { if (ready) try { MPVLib.command(arrayOf(*a)) } catch (_: Exception) {} }
 
+    private fun setEqCached(brV: Float, coV: Float, gaV: Float, saV: Float, huV: Float) {
+        if (brV != lastBr) { lastBr = brV; setNum("brightness", brV) }
+        if (coV != lastCo) { lastCo = coV; setNum("contrast", coV) }
+        if (gaV != lastGa) { lastGa = gaV; setNum("gamma", gaV) }
+        if (saV != lastSa) { lastSa = saV; setNum("saturation", saV) }
+        if (huV != lastHu) { lastHu = huV; setNum("hue", huV) }
+    }
+
+    fun applyZoom(z: Float, px: Float = panX, py: Float = panY) {
+        zoom = z.coerceIn(0f, 10.5f)
+        val maxPan = if (zoom <= 0.02f) 0f else 0.49f
+        panX = if (zoom <= 0.02f) 0f else px.coerceIn(-maxPan, maxPan)
+        panY = if (zoom <= 0.02f) 0f else py.coerceIn(-maxPan, maxPan)
+        if (zoom != lastZoom) { lastZoom = zoom; set("video-zoom", String.format(Locale.US, "%.3f", zoom)) }
+        if (panX != lastPanX) { lastPanX = panX; set("video-pan-x", String.format(Locale.US, "%.4f", panX)) }
+        if (panY != lastPanY) { lastPanY = panY; set("video-pan-y", String.format(Locale.US, "%.4f", panY)) }
+    }
+
+    fun resetZoom() = applyZoom(0f, 0f, 0f)
+    fun zoomScale(): Double = Math.pow(2.0, zoom.toDouble())
+
     fun applyAsp() { set("keepaspect", asp.ka); set("video-aspect-override", asp.ar); set("panscan", asp.ps) }
 
     fun applyColor(immediate: Boolean = false) {
@@ -135,35 +173,43 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
 
     fun applyColorOnly(immediate: Boolean = false) {
         if (directMode || cmpOrig || ultra) {
-            setNum("brightness", 0f); setNum("contrast", 0f); setNum("saturation", 0f)
-            setNum("gamma", 0f); setNum("hue", 0f)
+            setEqCached(0f, 0f, 0f, 0f, 0f)
             shHandler.removeCallbacks(shRun)
-            if (engineMode != 2) pushParamOptsZero() else clearShader()
+            if (engineMode != 2 && paramLoaded) pushParamOptsZero() else clearShader()
             return
         }
         if (engineMode != 2) {
-            // Zero-stutter gpu-next //!PARAM path: keep native eq neutral so split-screen & every slider run pixel-exact in 0 ms!
-            setNum("brightness", 0f); setNum("contrast", 0f); setNum("saturation", 0f)
-            setNum("gamma", 0f); setNum("hue", 0f)
-            shHandler.removeCallbacks(shRun)
             ensureParamShader()
-            pushParamOpts()
+            if (paramLoaded) {
+                setEqCached(0f, 0f, 0f, 0f, 0f)
+                shHandler.removeCallbacks(shRun)
+                pushParamOpts()
+                return
+            }
+            setEqCached(
+                br.coerceIn(-100f, 100f),
+                co.coerceIn(-100f, 100f),
+                ga.coerceIn(-100f, 100f),
+                sa.coerceIn(-100f, 100f),
+                hu.coerceIn(-180f, 180f)
+            )
             return
         }
-        // Classic OpenGL vo=gpu path
-        if (splitCmp) {
-            setNum("brightness", 0f); setNum("contrast", 0f); setNum("saturation", 0f)
-            setNum("gamma", 0f); setNum("hue", 0f)
-        } else {
-            setNum("brightness", br.coerceIn(-100f, 100f))
-            setNum("contrast", co.coerceIn(-100f, 100f))
-            setNum("saturation", 0f)
-            setNum("gamma", ga.coerceIn(-100f, 100f))
-            setNum("hue", 0f)
+        // Classic OpenGL vo=gpu path: ZERO shader recompile while dragging!
+        // Native equalizer responds in 0 ms during drag; exact GLSL compiles once on release.
+        if (splitCmp && immediate) {
+            setEqCached(0f, 0f, 0f, 0f, 0f)
+        } else if (!splitCmp) {
+            setEqCached(
+                br.coerceIn(-100f, 100f),
+                co.coerceIn(-100f, 100f),
+                ga.coerceIn(-100f, 100f),
+                if (immediate) 0f else sa.coerceIn(-100f, 100f),
+                if (immediate) 0f else hu.coerceIn(-180f, 180f)
+            )
         }
-
         shHandler.removeCallbacks(shRun)
-        if (immediate) pushShaderNow() else shHandler.postDelayed(shRun, 55L)
+        if (immediate) pushShaderNow()
     }
 
     fun flushShader() {
@@ -173,7 +219,10 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
 
     fun applyEngine() {
         val effSh = if (cmpOrig || ultra) 0 else sh
-        set("sharpen", if (effSh == 0) "0" else String.format(Locale.US, "%.1f", effSh / 10.0))
+        if (effSh != lastSh) {
+            lastSh = effSh
+            set("sharpen", if (effSh == 0) "0" else String.format(Locale.US, "%.1f", effSh / 10.0))
+        }
 
 
         val effHdr = if (cmpOrig || ultra) 0 else hdr
@@ -211,10 +260,10 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
             lastDb = effDb
             if (effDb) {
                 set("deband", "yes")
-                set("deband-iterations", "2")
-                set("deband-threshold", "48")
-                set("deband-range", "16")
-                set("deband-grain", "16")
+                set("deband-iterations", "3")
+                set("deband-threshold", "64")
+                set("deband-range", "20")
+                set("deband-grain", "24")
             } else {
                 set("deband", "no")
             }
@@ -223,8 +272,21 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
         val effAr = if (cmpOrig || ultra || directMode) false else antiRing
         if (effAr != lastAr) {
             lastAr = effAr
-            val arVal = if (effAr) "0.8" else "0"
+            val arVal = if (effAr) "0.85" else "0"
             set("scale-antiring", arVal); set("cscale-antiring", arVal); set("dscale-antiring", arVal)
+        }
+
+        val effInterp = if (cmpOrig || ultra || directMode) false else interp
+        if (effInterp != lastInterp) {
+            lastInterp = effInterp
+            if (effInterp) {
+                set("video-sync", "display-resample")
+                set("interpolation", "yes")
+                set("tscale", "oversample")
+            } else {
+                set("interpolation", "no")
+                set("video-sync", "audio")
+            }
         }
     }
 
@@ -244,7 +306,7 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
     }
 
     private fun fmtOpt(name: String, v: Float) =
-        "${MpvShaders.PARAM_STEM}/$name=${String.format(Locale.US, "%.2f", v)}"
+        "$name=${String.format(Locale.US, "%.2f", v)}"
 
     private fun pushParamOpts() {
         if (!ready || directMode || engineMode == 2) return
@@ -263,6 +325,11 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
             fmtOpt("fc_cs", cas.coerceIn(0, 100).toFloat()),
             fmtOpt("fc_an", anm.coerceIn(0, 2).toFloat()),
             fmtOpt("fc_dn", dn.coerceIn(0, 2).toFloat()),
+            fmtOpt("fc_db", deblock.coerceIn(0, 2).toFloat()),
+            fmtOpt("fc_rr", balR.coerceIn(-50f, 50f)),
+            fmtOpt("fc_gg", balG.coerceIn(-50f, 50f)),
+            fmtOpt("fc_bb", balB.coerceIn(-50f, 50f)),
+            fmtOpt("fc_sc", if (sCurve) 1f else 0f),
             fmtOpt("fc_sp", if (splitCmp) 1f else 0f)
         ).joinToString(",")
         set("glsl-shader-opts", opts)
@@ -275,9 +342,46 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
             fmtOpt("fc_sa", 0f), fmtOpt("fc_hu", 0f), fmtOpt("fc_tm", 0f),
             fmtOpt("fc_ti", 0f), fmtOpt("fc_vb", 0f), fmtOpt("fc_sd", 0f),
             fmtOpt("fc_hi", 0f), fmtOpt("fc_bk", 0f), fmtOpt("fc_cs", 0f),
-            fmtOpt("fc_an", 0f), fmtOpt("fc_dn", 0f), fmtOpt("fc_sp", 0f)
+            fmtOpt("fc_an", 0f), fmtOpt("fc_dn", 0f), fmtOpt("fc_db", 0f),
+            fmtOpt("fc_rr", 0f), fmtOpt("fc_gg", 0f), fmtOpt("fc_bb", 0f),
+            fmtOpt("fc_sc", 0f), fmtOpt("fc_sp", 0f)
         ).joinToString(",")
         set("glsl-shader-opts", opts)
+    }
+
+    fun applyLut(path: String?) {
+        lutPath = path
+        if (path.isNullOrBlank()) set("lut-file", "")
+        else set("lut-file", path)
+    }
+
+    fun applyDeblock(lvl: Int) { deblock = lvl.coerceIn(0, 2); applyColorOnly(true) }
+    fun applyInterp(on: Boolean) { interp = on; applyEngine() }
+    fun applySCurve(on: Boolean) { sCurve = on; applyColorOnly(true) }
+
+    fun videoCategory(): String {
+        if (!ready) return "hd"
+        val w = MPVLib.getPropertyInt("width") ?: 0
+        val ht = MPVLib.getPropertyInt("height") ?: 0
+        val fps = MPVLib.getPropertyDouble("container-fps") ?: MPVLib.getPropertyDouble("estimated-vf-fps") ?: 0.0
+        val pf = (MPVLib.getPropertyString("video-params/pixelformat") ?: "").lowercase(Locale.US)
+        val pri = (MPVLib.getPropertyString("video-params/primaries") ?: "").lowercase(Locale.US)
+        return when {
+            pri.contains("2020") || pf.contains("10") || pf.contains("p010") || pf.contains("12") -> "hdr"
+            w >= 2560 || ht >= 1440 || fps > 50.0 -> "heavy"
+            minOf(w, ht) in 1..480 -> "low"
+            else -> "hd"
+        }
+    }
+
+    fun saveAutoRule(): String {
+        val cat = videoCategory()
+        val o = JSONObject()
+            .put("cas", cas).put("scl", scl).put("dn", dn).put("hdr", hdr)
+            .put("db", deblock).put("deband", deband).put("ar", antiRing)
+            .put("sc", sCurve).put("br", br.toDouble()).put("co", co.toDouble())
+        prefs.edit().putString("auto_rule_$cat", o.toString()).apply()
+        return cat.uppercase(Locale.US)
     }
 
     fun applyDeband(on: Boolean) { deband = on; applyEngine(); save() }
@@ -289,7 +393,8 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
         paramLoaded = false
         shLoaded = false
         lastShaderSrc = null
-        lastHdr = -1; lastScl = -1; lastHp = null; lastDb = null; lastAr = null
+        lastHdr = -1; lastScl = -1; lastHp = null; lastDb = null; lastAr = null; lastInterp = null; lastSh = -1
+        lastBr = Float.NaN; lastCo = Float.NaN; lastGa = Float.NaN; lastSa = Float.NaN; lastHu = Float.NaN
         save()
         if (!directMode) {
             val vo = if (engineMode == 2) "gpu" else "gpu-next"
@@ -308,6 +413,21 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
         val w = MPVLib.getPropertyInt("width") ?: 0
         val ht = MPVLib.getPropertyInt("height") ?: 0
         val fps = MPVLib.getPropertyDouble("container-fps") ?: MPVLib.getPropertyDouble("estimated-vf-fps") ?: 0.0
+        val cat = videoCategory()
+        val savedRule = prefs.getString("auto_rule_$cat", null)
+        if (!savedRule.isNullOrBlank()) {
+            return try {
+                val o = JSONObject(savedRule)
+                cas = o.optInt("cas", cas); scl = o.optInt("scl", scl); dn = o.optInt("dn", dn)
+                hdr = o.optInt("hdr", hdr); deblock = o.optInt("db", deblock)
+                deband = o.optBoolean("deband", deband); antiRing = o.optBoolean("ar", antiRing)
+                sCurve = o.optBoolean("sc", sCurve)
+                br = o.optDouble("br", br.toDouble()).toFloat()
+                co = o.optDouble("co", co.toDouble()).toFloat()
+                applyColor(true)
+                true
+            } catch (_: Exception) { false }
+        }
         if (w >= 2560 || ht >= 1440 || fps > 50.0) {
             var changed = false
             if (dn > 0) { dn = 0; changed = true }
@@ -341,12 +461,12 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
             return
         }
         val extraCo = (co - 100f).coerceAtLeast(0f)
-        val srcKey = MpvShaders.build(extraCo, sa, hu, tmp, tnt, vib, shd, hi, blk, cas, anm, dn, 0, splitCmp, br, co, ga)
+        val srcKey = MpvShaders.build(extraCo, sa, hu, tmp, tnt, vib, shd, hi, blk, cas, anm, dn, 0, splitCmp, br, co, ga, balR, balG, balB, sCurve, deblock)
         if (srcKey == null) { clearShader(); return }
         if (srcKey == lastShaderSrc && shLoaded) return
         try {
             val nextVer = ++shVer
-            val src = MpvShaders.build(extraCo, sa, hu, tmp, tnt, vib, shd, hi, blk, cas, anm, dn, nextVer, splitCmp, br, co, ga) ?: return
+            val src = MpvShaders.build(extraCo, sa, hu, tmp, tnt, vib, shd, hi, blk, cas, anm, dn, nextVer, splitCmp, br, co, ga, balR, balG, balB, sCurve, deblock) ?: return
             val prev = lastShaderFile
             val f = File(ctx.cacheDir, "fc_out_${nextVer}.glsl")
             f.writeText(src)
@@ -361,7 +481,8 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
     }
 
     fun applySpeed(spd: Double) {
-        // Dynamic framedrop: smooth 'vo' at normal speed, 'decoder+vo' at high speed (>1.25x) so 2.0x never chokes!
+        if (spd == lastSpd) return
+        lastSpd = spd
         set("framedrop", if (spd > 1.25) "decoder+vo" else "vo")
         set("speed", String.format(Locale.US, "%.2f", spd))
     }
@@ -397,7 +518,10 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
         br = 0f; co = 0f; sa = 0f; ga = 0f; hu = 0f
         tmp = 0f; tnt = 0f; vib = 0f; shd = 0f; hi = 0f; blk = 0f
         sh = 0; cas = 0; anm = 0; dn = 0
+        balR = 0f; balG = 0f; balB = 0f; sCurve = false; deblock = 0; interp = false
         hdr = 0; scl = 0; hp = false; ultra = false; cmpOrig = false; splitCmp = false; _oldRescue = false
+        applyLut(null)
+        resetZoom()
         activePresetId = "original"
         set("deinterlace", "no")
         applyColor(true)
@@ -504,6 +628,28 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
             if (startSec > 0.5) cmd("seek", String.format(Locale.US, "%.2f", startSec), "absolute")
             applyAsp()
             if (keepColor) applyColor(true)
+            applySpeed(speeds[spIdx]); true
+        } catch (_: Exception) { false }
+    }
+
+    fun loadUrl(url: String, startSec: Double = 0.0): Boolean {
+        if (!ready || url.isBlank()) return false
+        return try {
+            resetSessionColor()
+            val targetVo = when {
+                directMode -> "mediacodec_embed"
+                engineMode == 2 -> "gpu"
+                else -> "gpu-next"
+            }
+            val targetApi = if (engineMode == 0) "vulkan" else "opengl"
+            val targetCtx = if (engineMode == 0) "androidvk" else "android"
+            if (!directMode) { set("gpu-context", targetCtx); set("gpu-api", targetApi) }
+            set("vo", targetVo)
+            set("hwdec", if (directMode) "mediacodec" else dec.mpv)
+            paramLoaded = false; shLoaded = false; lastShaderSrc = null
+            cmd("loadfile", url.trim()); set("pause", "no")
+            if (startSec > 0.5) cmd("seek", String.format(Locale.US, "%.2f", startSec), "absolute")
+            applyAsp()
             applySpeed(speeds[spIdx]); true
         } catch (_: Exception) { false }
     }

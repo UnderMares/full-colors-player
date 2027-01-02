@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.*
+import android.text.TextUtils
 import android.graphics.drawable.*
 import android.os.Build
 import android.os.Handler
@@ -89,7 +90,7 @@ object PlayerUi {
             orientation = LinearLayout.VERTICAL
             val pad = dp(c, 12f)
             setPadding(pad, dp(c, 10f), pad, dp(c, 10f))
-            background = box(c, 0x14FFFFFF, 0x24FFFFFF, 1, 8f)
+            background = box(c, 0xFF0A0A0C.toInt(), 0x26FFFFFF, 1, 8f)
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(c, 10f) }
         }
         card.addView(TextView(c).apply {
@@ -360,7 +361,7 @@ object PlayerUi {
         val row = LinearLayout(c).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(c, 3f), dp(c, 3f), dp(c, 3f), dp(c, 3f))
-            background = box(c, 0x14FFFFFF, 0x1FFFFFFF, 1, 7f)
+            background = box(c, 0x3A000000, 0x24FFFFFF, 1, 7f)
         }
         val btns = mutableListOf<TextView>()
         fun paint() {
@@ -387,7 +388,7 @@ object PlayerUi {
         val r = LinearLayout(c).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(c, 12f), dp(c, 9f), dp(c, 12f), dp(c, 9f))
-            background = box(c, 0x14FFFFFF, 0x24FFFFFF, 1, 8f)
+            background = box(c, 0xFF0A0A0C.toInt(), 0x26FFFFFF, 1, 8f)
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 2f); bottomMargin = dp(c, 8f) }
         }
         val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
@@ -587,7 +588,7 @@ object PlayerUi {
         var on = init
         val r = LinearLayout(c).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(c, 12f), dp(c, 10f), dp(c, 12f), dp(c, 10f))
-            background = box(c, 0x14FFFFFF, 0x24FFFFFF, 1, 8f)
+            background = box(c, 0xFF0A0A0C.toInt(), 0x26FFFFFF, 1, 8f)
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 4f); bottomMargin = dp(c, 10f) }
         }
         val st = TextView(c).apply { text = if (on) "Activado" else "Apagado"; setTextColor(if (on) Color.WHITE else 0xFF888888.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f) }
@@ -605,4 +606,121 @@ object PlayerUi {
         card.addView(TextView(c).apply { text = desc; setTextColor(0xFF9A9A9A.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f) })
         card.setOnClickListener { onClick() }; p.addView(card)
     }
+
+    fun compactToggle(
+        c: Context,
+        label: String,
+        init: Boolean,
+        onCh: (Boolean) -> Unit
+    ): LinearLayout {
+        var on = init
+        val row = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(c, 7f), dp(c, 5f), dp(c, 7f), dp(c, 5f))
+            background = box(c, if (on) 0x52FFFFFF else 0x38000000, if (on) 0xAAFFFFFF.toInt() else 0x28FFFFFF, 1, 6f)
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            isClickable = true
+            isFocusable = true
+        }
+        val tv = TextView(c).apply {
+            text = label
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setShadowLayer(4f, 0f, 1f, 0xEE000000.toInt())
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        val st = TextView(c).apply {
+            text = if (on) "ON" else "OFF"
+            setTextColor(if (on) Color.WHITE else 0xFFBBBBBB.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.8f)
+            paint.isFakeBoldText = true
+            setShadowLayer(3f, 0f, 1f, 0xEE000000.toInt())
+            layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(c, 4f) }
+        }
+        row.addView(tv); row.addView(st)
+        row.setOnClickListener {
+            on = !on
+            st.text = if (on) "ON" else "OFF"
+            st.setTextColor(if (on) Color.WHITE else 0xFFBBBBBB.toInt())
+            row.background = box(c, if (on) 0x52FFFFFF else 0x38000000, if (on) 0xAAFFFFFF.toInt() else 0x28FFFFFF, 1, 6f)
+            onCh(on)
+        }
+        return row
+    }
+
+    fun compactBtn(
+        c: Context,
+        label: String,
+        active: Boolean = false,
+        onClick: () -> Unit
+    ): TextView = TextView(c).apply {
+        text = label
+        gravity = Gravity.CENTER
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f)
+        paint.isFakeBoldText = true
+        setTextColor(if (active) Color.BLACK else Color.WHITE)
+        setShadowLayer(if (active) 0f else 4f, 0f, 1f, 0xEE000000.toInt())
+        background = box(c, if (active) Color.WHITE else 0x42000000, if (active) 0xFFFFFFFF.toInt() else 0x30FFFFFF, 1, 6f)
+        setPadding(dp(c, 6f), dp(c, 5f), dp(c, 6f), dp(c, 5f))
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { onClick() }
+    }
+
+    fun buildHistogramBitmap(src: Bitmap): Bitmap {
+        val bins = IntArray(32)
+        val binsR = IntArray(32)
+        val binsG = IntArray(32)
+        val binsB = IntArray(32)
+        val w = src.width
+        val h = src.height
+        val px = IntArray(w * h)
+        src.getPixels(px, 0, w, 0, 0, w, h)
+        for (p in px) {
+            val r = (p shr 16) and 0xFF
+            val g = (p shr 8) and 0xFF
+            val b = p and 0xFF
+            val l = (0.299f * r + 0.587f * g + 0.114f * b).toInt().coerceIn(0, 255)
+            bins[l shr 3]++
+            binsR[r shr 3]++
+            binsG[g shr 3]++
+            binsB[b shr 3]++
+        }
+        var maxV = 1
+        for (i in 0 until 32) {
+            if (bins[i] > maxV) maxV = bins[i]
+            if (binsR[i] > maxV) maxV = binsR[i]
+            if (binsG[i] > maxV) maxV = binsG[i]
+            if (binsB[i] > maxV) maxV = binsB[i]
+        }
+        val out = Bitmap.createBitmap(160, 88, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(out)
+        cv.drawColor(0xC8000000.toInt())
+        val barW = 160f / 32f
+        val baseH = 82f
+        val paintL = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99FFFFFF.toInt() }
+        val paintR = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xAAFF4A4A.toInt(); style = Paint.Style.STROKE; strokeWidth = 2f }
+        val paintG = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xAA4ADE80.toInt(); style = Paint.Style.STROKE; strokeWidth = 2f }
+        val paintB = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xAA60A5FA.toInt(); style = Paint.Style.STROKE; strokeWidth = 2f }
+        val pR = Path(); val pG = Path(); val pB = Path()
+        for (i in 0 until 32) {
+            val x = i * barW
+            val hl = (bins[i].toFloat() / maxV) * (baseH - 8f)
+            cv.drawRect(x + 0.5f, baseH - hl, x + barW - 0.5f, baseH, paintL)
+            val cx = x + barW * 0.5f
+            val yr = baseH - (binsR[i].toFloat() / maxV) * (baseH - 8f)
+            val yg = baseH - (binsG[i].toFloat() / maxV) * (baseH - 8f)
+            val yb = baseH - (binsB[i].toFloat() / maxV) * (baseH - 8f)
+            if (i == 0) { pR.moveTo(cx, yr); pG.moveTo(cx, yg); pB.moveTo(cx, yb) }
+            else { pR.lineTo(cx, yr); pG.lineTo(cx, yg); pB.lineTo(cx, yb) }
+        }
+        cv.drawPath(pR, paintR); cv.drawPath(pG, paintG); cv.drawPath(pB, paintB)
+        return out
+    }
+
 }
