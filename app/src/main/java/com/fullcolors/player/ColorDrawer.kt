@@ -35,7 +35,10 @@ class ColorDrawer(
     private val onToggleHist: () -> Boolean = { false },
     private val onCaptureShot: () -> Unit = {},
     private val onQuickZoom: (Float) -> Unit = {},
-    private val histActive: () -> Boolean = { false }
+    private val histActive: () -> Boolean = { false },
+    private val onOpenUrl: () -> Unit = {},
+    private val onUpdateYtDlp: () -> Unit = {},
+    private val ytDlpStatus: () -> String = { "" }
 ) {
     enum class Mode { COLOR, ENHANCE, PRESETS, OTROS, OTROS2 }
     var mode = Mode.COLOR
@@ -545,6 +548,25 @@ class ColorDrawer(
                     rZ.addView(b)
                 }
                 body.addView(rZ)
+
+                val rNet = LinearLayout(act).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = PlayerUi.dp(act, 4f) }
+                }
+                val bUrl = PlayerUi.compactBtn(act, "Abrir URL") {
+                    onOpenUrl()
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 0.9f).apply { marginEnd = PlayerUi.dp(act, 5f) }
+                }
+                val st = ytDlpStatus()
+                val updLbl = if (st.isNotBlank()) "yt-dlp ($st)" else "Actualizar yt-dlp"
+                val bUpd = PlayerUi.compactBtn(act, updLbl) {
+                    onUpdateYtDlp()
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1.3f)
+                }
+                rNet.addView(bUrl); rNet.addView(bUpd)
+                body.addView(rNet)
             }
         }
     }

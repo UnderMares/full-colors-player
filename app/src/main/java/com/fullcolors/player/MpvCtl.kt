@@ -26,6 +26,9 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
 
     data class CustomPreset(val id: String, val name: String, val json: JSONObject)
     data class VideoHint(val label: String, val tip: String, val apply: () -> Unit)
+    data class VideoTrack(val id: String, val label: String, val height: Int, val fps: Int, val selected: Boolean)
+
+    @Volatile private var pendingAudioUrl: String? = null
 
     private val shHandler = Handler(Looper.getMainLooper())
     private var shVer = 0
@@ -623,6 +626,10 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
             if (!directMode) { set("gpu-context", targetCtx); set("gpu-api", targetApi) }
             set("vo", targetVo)
             set("hwdec", if (directMode) "mediacodec" else dec.mpv)
+            pendingAudioUrl = null
+            set("referrer", "")
+            set("http-header-fields", "")
+            set("vid", "auto")
             paramLoaded = false; shLoaded = false; lastShaderSrc = null
             cmd("loadfile", "fd://$fd"); set("pause", "no")
             if (startSec > 0.5) cmd("seek", String.format(Locale.US, "%.2f", startSec), "absolute")
@@ -632,10 +639,16 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
         } catch (_: Exception) { false }
     }
 
-    fun loadUrl(url: String, startSec: Double = 0.0): Boolean {
+    fun loadUrl(
+        url: String,
+        startSec: Double = 0.0,
+        audioUrl: String? = null,
+        headers: Map<String, String> = emptyMap(),
+        keepColor: Boolean = false
+    ): Boolean {
         if (!ready || url.isBlank()) return false
         return try {
-            resetSessionColor()
+            if (!keepColor) resetSessionColor()
             val targetVo = when {
                 directMode -> "mediacodec_embed"
                 engineMode == 2 -> "gpu"
@@ -650,12 +663,68 @@ class MpvCtl(private val ctx: Context, private val prefs: SharedPreferences) {
             set("tls-verify", "no")
             set("ytdl", "no")
             set("network-timeout", "15")
-            set("user-agent", "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36")
+            set("vid", "auto")
+
+            var ua = UrlResolver.MOBILE_UA
+            var ref = ""
+            val extra = mutableListOf<String>()
+            headers.forEach { (k, v) ->
+                val kl = k.lowercase(Locale.US)
+                val cleanV = v.replace("\r", "").replace("\n", "").trim()
+                if (cleanV.isNotEmpty()) {
+                    when (kl) {
+                        "user-agent" -> ua = cleanV
+                        "referer", "referrer" -> ref = cleanV
+                        "host", "content-length", "accept-encoding" -> {}
+                        else -> if (!cleanV.contains(",")) extra.add("$k: $cleanV")
+                    }
+                }
+            }
+            set("user-agent", ua)
+            set("referrer", ref)
+            set("http-header-fields", extra.joinToString(","))
+
+            pendingAudioUrl = audioUrl?.takeIf { it.startsWith("http") }
             cmd("loadfile", url.trim()); set("pause", "no")
             if (startSec > 0.5) cmd("seek", String.format(Locale.US, "%.2f", startSec), "absolute")
             applyAsp()
+            if (keepColor) applyColor(true)
             applySpeed(speeds[spIdx]); true
         } catch (_: Exception) { false }
+    }
+
+    fun attachPendingAudioIfNeeded() {
+        val a = pendingAudioUrl ?: return
+        pendingAudioUrl = null
+        if (ready) {
+            try { MPVLib.command(arrayOf("audio-add", a, "select")) } catch (_: Exception) {}
+        }
+    }
+
+    fun readVideoTracks(): List<VideoTrack> {
+        if (!ready) return emptyList()
+        val count = try { MPVLib.getPropertyInt("track-list/count") ?: 0 } catch (_: Exception) { 0 }
+        val out = mutableListOf<VideoTrack>()
+        for (i in 0 until count) {
+            val type = MPVLib.getPropertyString("track-list/$i/type") ?: continue
+            if (type != "video") continue
+            val id = MPVLib.getPropertyInt("track-list/$i/id")?.toString() ?: continue
+            val h = MPVLib.getPropertyInt("track-list/$i/demux-h") ?: 0
+            val fps = (MPVLib.getPropertyDouble("track-list/$i/demux-fps") ?: 0.0).toInt()
+            val sel = MPVLib.getPropertyBoolean("track-list/$i/selected") ?: false
+            val lbl = when {
+                h > 0 && fps >= 50 -> "${h}p${fps}"
+                h > 0 -> "${h}p"
+                else -> "Pista $id"
+            }
+            out.add(VideoTrack(id, lbl, h, fps, sel))
+        }
+        return out.sortedByDescending { it.height }
+    }
+
+    fun selectVideoTrack(vid: String) {
+        if (!ready) return
+        set("vid", vid)
     }
 
     fun readHint(): VideoHint {

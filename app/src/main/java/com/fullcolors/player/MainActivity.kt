@@ -1,6 +1,7 @@
 package com.fullcolors.player
 
 import android.animation.ValueAnimator
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.app.AlertDialog
@@ -50,13 +51,19 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
 
     private var svOk = false; private var inPl = false; private var cVis = false; private var locked = false
     private var paused = false; private var seeking = false; private var dur = 0.0; private var pos = 0.0; private var lastSec = -1; private var metaOk = false
-    private val list = mutableListOf<Uri>(); private var idx = -1; private var pending: Uri? = null
+    private val list = mutableListOf<Uri>(); private var idx = -1; private var pending: Uri? = null; private var pendingUrlAction: (() -> Unit)? = null
     private var sT = 0; private var sB = 0; private var sL = 0; private var sR = 0; private var navVis = false
     private var curBotPad = -1; private var botAnim: ValueAnimator? = null
     private var holdSpeedOn = false; private var wasPlayingInfo = false; private var curBright = -1f
     private var sysVolStart = -1; private var volChanged = false
     private lateinit var btnResetZoom: TextView
     private lateinit var btnOpenUrlHome: TextView
+    private lateinit var btnQuality: TextView
+    private lateinit var urlResolver: UrlResolver
+    private var curMedia: UrlResolver.ResolvedMedia? = null
+    private var curQualityIdx = 0
+    private var ytDlpVerLabel = ""
+    private var ytDlpUpdating = false
     private lateinit var scrubCard: LinearLayout
     private lateinit var scrubThumb: ImageView
     private lateinit var scrubTime: TextView
@@ -134,7 +141,9 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
             h.removeCallbacks(reImmersive)
             if (nv && inPl && infoOverlay.visibility != View.VISIBLE) h.postDelayed(reImmersive, 3200L)
         }
+        urlResolver = UrlResolver(this)
         PlayerUi.immersive(window, root); sv.holder.addCallback(this); mpv.init(this)
+        root.post { handleIncomingIntent(intent) }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = when {
                 infoOverlay.visibility == View.VISIBLE -> closeInfo()
@@ -162,7 +171,32 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         val fb = PlayerUi.fallbackInsets(this); sT = fb[0]; sB = fb[1]; sL = fb[2]; sR = fb[3]; curBotPad = -1; padBars(false)
         drawer.layout(sT, sB, sR, sL); h.postDelayed({ PlayerUi.immersive(window, root); applySurfaceAspect() }, 120)
     }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+    private fun handleIncomingIntent(i: Intent?) {
+        if (i == null) return
+        when (i.action) {
+            Intent.ACTION_SEND -> {
+                val txt = i.getStringExtra(Intent.EXTRA_TEXT)
+                val url = UrlResolver.extractFirstUrl(txt)
+                if (!url.isNullOrBlank()) startUrlPlayback(url)
+            }
+            Intent.ACTION_VIEW -> {
+                val u = i.data ?: return
+                val sc = u.scheme?.lowercase(Locale.US)
+                if (sc == "http" || sc == "https" || sc == "rtsp" || sc == "rtmp" || sc == "rtmps") {
+                    startUrlPlayback(u.toString())
+                } else {
+                    list.clear(); list.add(u); idx = 0; openPlayer(u)
+                }
+            }
+        }
+    }
     override fun onDestroy() {
+        try { urlResolver.destroy() } catch (_: Exception) {}
         histOn = false; h.removeCallbacks(histRun)
         try { retriever?.release() } catch (_: Exception) {}; retriever = null
         try { scrubExec.shutdownNow() } catch (_: Exception) {}
@@ -182,7 +216,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         btnBack = f(R.id.btnBackSkip); btnPlay = f(R.id.btnPlayPause); btnFwd = f(R.id.btnForwardSkip)
         btnUnlock = f(R.id.btnUnlock); badge = f(R.id.tvBadge); menuScrim = f(R.id.menuScrim); menuScroll = f(R.id.menuScroll); menuPanel = f(R.id.menuPanel)
         infoOverlay = f(R.id.infoOverlay); infoTopBar = f(R.id.infoTopBar); infoBody = f(R.id.infoBody); infoTabsRow = f(R.id.infoTabsRow); infoScroll = f(R.id.infoScroll)
-        btnResetZoom = f(R.id.btnResetZoom); btnOpenUrlHome = f(R.id.btnOpenUrlHome)
+        btnResetZoom = f(R.id.btnResetZoom); btnOpenUrlHome = f(R.id.btnOpenUrlHome); btnQuality = f(R.id.btnQuality)
         scrubCard = f(R.id.scrubCard); scrubThumb = f(R.id.scrubThumb); scrubTime = f(R.id.scrubTime)
         histOverlay = f(R.id.histOverlay)
         btnResetZoom.background = PlayerUi.box(this, 0xCC000000.toInt(), 0x66FFFFFF, 1, 99f)
@@ -198,7 +232,10 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
             f(R.id.btnPinPanel), f(R.id.btnCompare), f(R.id.btnResetColor), f(R.id.btnCloseColor),
             f(R.id.colorContentInner), ::toast, ::closeColor,
             onEngineSwitch = {
-                if (!curIsUrl && idx in list.indices) {
+                if (curIsUrl && curMedia != null) {
+                    playQualityOption(curQualityIdx, pos, keepColor = true)
+                    h.postDelayed({ applySurfaceAspect() }, 350)
+                } else if (!curIsUrl && idx in list.indices) {
                     mpv.loadFd(list[idx], pos, keepColor = true)
                     h.postDelayed({ applySurfaceAspect() }, 300)
                 }
@@ -229,7 +266,10 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
                 syncZoomChip()
                 toast("Zoom ${formatZoom(mpv.zoomScale())}")
             },
-            histActive = { histOn }
+            histActive = { histOn },
+            onOpenUrl = { closeColor(); promptOpenUrl() },
+            onUpdateYtDlp = { triggerYtDlpUpdate() },
+            ytDlpStatus = { ytDlpVerLabel }
         )
 
         btnSel.background = PlayerUi.box(this, Color.WHITE, 0, 0, 8f)
@@ -237,6 +277,8 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         btnUnlock.background = PlayerUi.box(this, 0xD9111111.toInt(), 0x55FFFFFF, 1, 20f)
         menuPanel.background = PlayerUi.box(this, 0xF8000000.toInt(), 0x26FFFFFF, 1, 10f)
         btnDec.background = PlayerUi.box(this, 0x1AFFFFFF, 0x44FFFFFF, 1, 6f)
+        btnQuality.background = PlayerUi.box(this, 0x1AFFFFFF, 0x44FFFFFF, 1, 6f)
+        btnQuality.setOnClickListener { showQualityPicker(); resetHide() }
         btnSkipQ.background = PlayerUi.box(this, 0x1AFFFFFF, 0x44FFFFFF, 1, 6f)
         PlayerUi.styleSeek(this, bar, 2f, 10f)
         val btnInfoBack: ImageButton = f(R.id.btnInfoBack)
@@ -431,7 +473,8 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
             mpv.directMode = !mpv.directMode
             if (mpv.directMode) closeColor()
             mpv.save(); updMenu()
-            if (idx in list.indices) { mpv.loadFd(list[idx], pos, keepColor = !mpv.directMode); h.postDelayed({ applySurfaceAspect() }, 300) }
+            if (curIsUrl && curMedia != null) { playQualityOption(curQualityIdx, pos, keepColor = !mpv.directMode); h.postDelayed({ applySurfaceAspect() }, 350) }
+            else if (idx in list.indices) { mpv.loadFd(list[idx], pos, keepColor = !mpv.directMode); h.postDelayed({ applySurfaceAspect() }, 300) }
             toast(if (mpv.directMode) "Modo Directo (sin filtros)" else "Modo GPU (con filtros)")
             closeMenu()
         }
@@ -441,7 +484,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         btnBack.setOnClickListener { mpv.cmd("seek", "-${mpv.skip}", "relative"); toast("-${mpv.skip}s"); resetHide() }
         btnPlay.setOnClickListener { h.removeCallbacks(loopRun); mpv.cmd("cycle", "pause"); resetHide() }
         btnFwd.setOnClickListener { mpv.cmd("seek", "${mpv.skip}", "relative"); toast("+${mpv.skip}s"); resetHide() }
-        btnNext.setOnClickListener { if (list.size <= 1) toast("Solo hay 1 video") else { idx = (idx + 1) % list.size; load(list[idx]); setCtrls(true, true) }; resetHide() }
+        btnNext.setOnClickListener { if (curIsUrl) toast("Usá Abrir URL para cambiar") else if (list.size <= 1) toast("Solo hay 1 video") else { idx = (idx + 1) % list.size; load(list[idx]); setCtrls(true, true) }; resetHide() }
         btnAsp.setOnClickListener { mpv.asp = MpvCtl.Aspect.entries[(mpv.asp.ordinal + 1) % MpvCtl.Aspect.entries.size]; mpv.applyAsp(); applySurfaceAspect(); toast(mpv.asp.label); resetHide() }
         tvEnd.setOnClickListener { mpv.showRem = !mpv.showRem; mpv.save(); updTimes(); resetHide() }
         bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -545,6 +588,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         } catch (_: Exception) {}
     }
     private fun load(u: Uri) {
+        urlResolver.cancel(); curMedia = null; curQualityIdx = 0; btnQuality.visibility = View.GONE
         curUri = u; curIsUrl = false; lastThumbSec = -1L; thumbCache.evictAll()
         scrubCard.visibility = View.GONE; btnResetZoom.visibility = View.GONE
         h.removeCallbacks(loopRun); tvTitle.text = mpv.queryTitle(u); tvInfo.text = "Cargando..."; pos = 0.0; dur = 0.0; lastSec = -1; metaOk = false; bar.progress = 0; updTimes()
@@ -562,7 +606,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         }
     }
     private fun endHoldSpeed() { if (holdSpeedOn) { holdSpeedOn = false; mpv.applySpeed(mpv.speeds[mpv.spIdx]); h.removeCallbacks(hideBadge); badge.visibility = View.GONE } }
-    private fun exitHome() { histOn = false; h.removeCallbacks(histRun); histOverlay.visibility = View.GONE; scrubCard.visibility = View.GONE; btnResetZoom.visibility = View.GONE; endHoldSpeed(); restoreSystemLevels(); mpv.resetSessionColor(); inPl = false; locked = false; btnUnlock.visibility = View.GONE; closeMenu(); closeColor(); h.removeCallbacks(loopRun); h.removeCallbacks(reImmersive); h.removeCallbacks(autoHide); h.removeCallbacks(metaRun); mpv.cmd("stop"); ctrls.visibility = View.GONE; home.visibility = View.VISIBLE; PlayerUi.immersive(window, root) }
+    private fun exitHome() { pendingUrlAction = null; urlResolver.cancel(); curMedia = null; curQualityIdx = 0; btnQuality.visibility = View.GONE; histOn = false; h.removeCallbacks(histRun); histOverlay.visibility = View.GONE; scrubCard.visibility = View.GONE; btnResetZoom.visibility = View.GONE; endHoldSpeed(); restoreSystemLevels(); mpv.resetSessionColor(); inPl = false; locked = false; btnUnlock.visibility = View.GONE; closeMenu(); closeColor(); h.removeCallbacks(loopRun); h.removeCallbacks(reImmersive); h.removeCallbacks(autoHide); h.removeCallbacks(metaRun); mpv.cmd("stop"); ctrls.visibility = View.GONE; home.visibility = View.VISIBLE; PlayerUi.immersive(window, root) }
     private fun setCtrls(s: Boolean, sc: Boolean = false) { cVis = s; h.removeCallbacks(autoHide); if (s) { lastSec = -1; updTimes(); botBar.visibility = if (drawer.isOpen()) View.GONE else View.VISIBLE; ctrls.visibility = View.VISIBLE; ctrls.animate().alpha(1f).setDuration(180).start(); if (sc) resetHide() } else ctrls.animate().alpha(0f).setDuration(200).withEndAction { if (!cVis) ctrls.visibility = View.INVISIBLE }.start() }
     private fun openColor(m: ColorDrawer.Mode) { if (mpv.directMode) { closeMenu(); toast("Desactivá Directo en ⋮ para usar filtros"); return }; closeMenu(); drawer.showMode(m, sT, sB, sR, sL); botBar.visibility = View.GONE; h.removeCallbacks(autoHide) }
     private fun resetHide() { h.removeCallbacks(autoHide); if (inPl && cVis && !locked && menuScrim.visibility != View.VISIBLE && !drawer.isOpen()) h.postDelayed(autoHide, 2500L) }
@@ -861,33 +905,190 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
 
     private fun promptOpenUrl() {
         val input = EditText(this).apply {
-            hint = "https://... (mp4, mkv, m3u8)"
+            hint = "YouTube, IG, X, TikTok, Gofile, Bunkr, Pixeldrain o .mp4/.m3u8"
             setSingleLine(true)
             setTextColor(Color.WHITE)
             setHintTextColor(0xFF888888.toInt())
         }
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        val dlg = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("Abrir URL / Streaming")
             .setView(input)
             .setPositiveButton("Reproducir") { _, _ ->
                 val url = input.text?.toString()?.trim().orEmpty()
-                if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("rtsp://") || url.startsWith("rtmp://")) {
-                    curUri = null; curIsUrl = true; lastThumbSec = -1L; thumbCache.evictAll()
-                    inPl = true; locked = false; btnUnlock.visibility = View.GONE
-                    home.visibility = View.GONE; ctrls.visibility = View.VISIBLE
-                    tvTitle.text = url.substringAfterLast('/').substringBefore('?').ifBlank { "Streaming" }
-                    tvInfo.text = "Conectando stream..."
-                    pos = 0.0; dur = 0.0; lastSec = -1; metaOk = false; bar.progress = 0; updTimes()
-                    setZeroVolume()
-                    PlayerUi.immersive(window, root); setCtrls(true, true)
-                    if (!mpv.loadUrl(url)) toast("No se pudo abrir la URL")
-                    else { h.removeCallbacks(metaRun); h.postDelayed(metaRun, 900); h.postDelayed(metaRun, 2200) }
-                } else {
-                    toast("URL inválida (usá http/https)")
+                if (url.isNotBlank()) startUrlPlayback(url) else toast("Pegá un enlace primero")
+            }
+            .setNeutralButton("Pegar", null)
+            .setNegativeButton("Cancelar", null)
+            .create()
+        dlg.setOnShowListener {
+            dlg.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
+                try {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    val clipTxt = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+                    val found = UrlResolver.extractFirstUrl(clipTxt) ?: clipTxt.trim()
+                    if (found.isNotBlank()) {
+                        input.setText(found)
+                        input.setSelection(found.length)
+                    } else {
+                        toast("Portapapeles vacío")
+                    }
+                } catch (_: Exception) {
+                    toast("No se pudo leer portapapeles")
                 }
             }
-            .setNegativeButton("Cancelar", null)
-            .show()
+        }
+        dlg.show()
+    }
+
+    private fun startUrlPlayback(rawUrl: String) {
+        val url = UrlResolver.extractFirstUrl(rawUrl) ?: rawUrl.trim()
+        if (!url.startsWith("http://") && !url.startsWith("https://") &&
+            !url.startsWith("rtsp://") && !url.startsWith("rtmp://") && !url.startsWith("rtmps://")
+        ) {
+            toast("URL inválida (usá http/https)")
+            return
+        }
+        curUri = null; curIsUrl = true; curMedia = null; curQualityIdx = 0
+        lastThumbSec = -1L; thumbCache.evictAll()
+        scrubCard.visibility = View.GONE; btnResetZoom.visibility = View.GONE
+        btnQuality.visibility = View.GONE
+        inPl = true; locked = false; btnUnlock.visibility = View.GONE
+        home.visibility = View.GONE; ctrls.visibility = View.VISIBLE
+        tvTitle.text = UrlResolver.hostOf(url).ifBlank { "Streaming" }
+        tvInfo.text = "Analizando enlace..."
+        pos = 0.0; dur = 0.0; lastSec = -1; metaOk = false; bar.progress = 0; updTimes()
+        setZeroVolume()
+        PlayerUi.immersive(window, root); setCtrls(true, true)
+
+        urlResolver.resolve(
+            rawUrl = url,
+            onStatus = { st ->
+                if (inPl && curIsUrl) tvInfo.text = st
+            },
+            onResult = { media ->
+                if (!inPl || !curIsUrl) return@resolve
+                curMedia = media
+                curQualityIdx = media.defaultIndex.coerceIn(0, max(0, media.options.lastIndex))
+                tvTitle.text = media.title
+                tvInfo.text = "Conectando (${media.tier})..."
+                if (media.durationSec > 0.0) dur = media.durationSec
+                playQualityOption(curQualityIdx, 0.0, keepColor = false)
+                h.removeCallbacks(metaRun)
+                h.postDelayed(metaRun, 1100)
+                h.postDelayed(metaRun, 2500)
+                h.postDelayed({ if (inPl && curIsUrl) syncQualityChip() }, 2800)
+            },
+            onError = { err ->
+                if (!inPl || !curIsUrl) return@resolve
+                tvInfo.text = err
+                toast(err)
+            }
+        )
+    }
+
+    private fun playQualityOption(qIdx: Int, startSec: Double, keepColor: Boolean) {
+        val media = curMedia ?: return
+        val safeIdx = qIdx.coerceIn(0, max(0, media.options.lastIndex))
+        curQualityIdx = safeIdx
+        val opt = media.options[safeIdx]
+        if (!svOk) {
+            pendingUrlAction = { playQualityOption(safeIdx, startSec, keepColor) }
+            syncQualityChip()
+            return
+        }
+        val ok = mpv.loadUrl(
+            url = opt.videoUrl,
+            startSec = startSec,
+            audioUrl = opt.audioUrl,
+            headers = opt.headers,
+            keepColor = keepColor
+        )
+        if (!ok) {
+            toast("No se pudo reproducir la calidad")
+        }
+        syncQualityChip()
+    }
+
+    private fun syncQualityChip() {
+        if (!curIsUrl) { btnQuality.visibility = View.GONE; return }
+        val media = curMedia
+        val hlsTracks = if ((media?.options?.size ?: 0) <= 1) mpv.readVideoTracks() else emptyList()
+        when {
+            media != null && media.options.size > 1 -> {
+                val opt = media.options.getOrNull(curQualityIdx)
+                val shortLbl = when {
+                    opt == null || opt.isAuto -> "Auto"
+                    opt.height > 0 -> "${opt.height}p"
+                    else -> opt.label.take(6)
+                }
+                btnQuality.text = shortLbl
+                btnQuality.visibility = View.VISIBLE
+            }
+            hlsTracks.size > 1 -> {
+                val sel = hlsTracks.firstOrNull { it.selected }
+                btnQuality.text = if (sel != null && sel.height > 0) "${sel.height}p" else "Auto"
+                btnQuality.visibility = View.VISIBLE
+            }
+            else -> btnQuality.visibility = View.GONE
+        }
+    }
+
+    private fun showQualityPicker() {
+        val media = curMedia
+        if (media != null && media.options.size > 1) {
+            val labels = media.options.mapIndexed { i, o ->
+                if (i == curQualityIdx) "● ${o.label}" else o.label
+            }.toTypedArray()
+            AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Calidad de video (${media.tier})")
+                .setItems(labels) { _, which ->
+                    if (which != curQualityIdx) {
+                        val resumeAt = pos
+                        toast("Cambiando a ${media.options[which].label}...")
+                        playQualityOption(which, resumeAt, keepColor = true)
+                    }
+                }
+                .setNegativeButton("Cerrar", null)
+                .show()
+            return
+        }
+        val tracks = mpv.readVideoTracks()
+        if (tracks.size > 1) {
+            val labels = mutableListOf("Auto (adaptativo)")
+            labels.addAll(tracks.map { if (it.selected) "● ${it.label}" else it.label })
+            AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Calidad del stream")
+                .setItems(labels.toTypedArray()) { _, which ->
+                    if (which == 0) {
+                        mpv.selectVideoTrack("auto")
+                        btnQuality.text = "Auto"
+                        toast("Calidad: Auto")
+                    } else {
+                        val tr = tracks[which - 1]
+                        mpv.selectVideoTrack(tr.id)
+                        btnQuality.text = if (tr.height > 0) "${tr.height}p" else tr.label
+                        toast("Calidad: ${tr.label}")
+                    }
+                }
+                .setNegativeButton("Cerrar", null)
+                .show()
+        } else {
+            toast("Este video tiene una sola calidad")
+        }
+    }
+
+    private fun triggerYtDlpUpdate() {
+        if (ytDlpUpdating) { toast("Actualización en curso..."); return }
+        ytDlpUpdating = true
+        toast("Actualizando yt-dlp...")
+        urlResolver.updateYtDlp { ok, msg ->
+            ytDlpUpdating = false
+            if (ok) ytDlpVerLabel = "OK"
+            toast(msg)
+            if (drawer.isOpen() && drawer.mode == ColorDrawer.Mode.OTROS2) {
+                drawer.showMode(ColorDrawer.Mode.OTROS2, sT, sB, sR, sL)
+            }
+        }
     }
 
     private fun captureScreenshot() {
@@ -930,7 +1131,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
         }
     }
 
-    override fun surfaceCreated(hd: SurfaceHolder) { svOk = true; if (mpv.ready) try { MPVLib.attachSurface(hd.surface); pending?.let { pending = null; load(it) } } catch (_: Exception) {} }
+    override fun surfaceCreated(hd: SurfaceHolder) { svOk = true; if (mpv.ready) try { MPVLib.attachSurface(hd.surface); pending?.let { pending = null; load(it) }; pendingUrlAction?.let { pendingUrlAction = null; it() } } catch (_: Exception) {} }
     override fun surfaceChanged(hd: SurfaceHolder, f: Int, w: Int, ht: Int) { mpv.set("android-surface-size", "${w}x${ht}") }
     override fun surfaceDestroyed(hd: SurfaceHolder) { svOk = false; if (mpv.ready) try { MPVLib.detachSurface() } catch (_: Exception) {} }
     override fun eventProperty(property: String) {}
@@ -962,9 +1163,14 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventOb
             "duration" -> runOnUiThread {
                 dur = value
                 if (cVis) updTimes()
-                if (inPl && !metaOk) { tvInfo.text = mpv.readMeta(); applySurfaceAspect(); if (mpv.applyAutoProfileForCurrent()) toast("Perfil automático ajustó filtros"); metaOk = true }
+                mpv.attachPendingAudioIfNeeded()
+                if (inPl && !metaOk) { tvInfo.text = mpv.readMeta(); applySurfaceAspect(); syncQualityChip(); if (mpv.applyAutoProfileForCurrent()) toast("Perfil automático ajustó filtros"); metaOk = true }
             }
         }
     }
-    override fun event(eventId: Int) {}
+    override fun event(eventId: Int) {
+        if (eventId == 8) {
+            mpv.attachPendingAudioIfNeeded()
+        }
+    }
 }
